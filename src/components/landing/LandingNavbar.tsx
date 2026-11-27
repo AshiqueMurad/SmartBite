@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { Menu, X, Globe } from "lucide-react";
 import { Logo } from "@/components/shared/Logo";
 import { useAppStore } from "@/store/useAppStore";
@@ -31,10 +31,10 @@ export function LandingNavbar() {
         {/* Floating full-pill container */}
         <nav
           className={cn(
-            "bg-white/95 backdrop-blur-md border border-white/60 rounded-full",
+            "bg-white/95 backdrop-blur-md border border-white/60 rounded-[2rem] lg:rounded-full",
             "py-3.5 px-6 sm:px-8",
             "shadow-[0_8px_32px_rgba(22,38,35,0.12)]",
-            "flex items-center justify-between gap-4"
+            "flex flex-wrap lg:flex-nowrap items-center justify-between gap-x-4 gap-y-2"
           )}
         >
           {/* === Left: Brand logo === */}
@@ -47,12 +47,12 @@ export function LandingNavbar() {
           </button>
 
           {/* === Center: Navigation links (16px medium) === */}
-          <div className="hidden lg:flex items-center gap-7">
+          <div className="order-3 lg:order-none flex w-full lg:w-auto items-center justify-between lg:justify-center gap-2 lg:gap-7 border-t border-[#DCE4E1] lg:border-0 pt-2 lg:pt-0">
             {navLinks.map((link) => (
               <button
                 key={link.href}
                 onClick={() => handleNavClick(link.href)}
-                className="text-base font-medium text-[#374742] hover:text-[#162623] transition-colors"
+                className="whitespace-nowrap py-2 text-xs sm:text-sm lg:text-base font-medium text-[#374742] hover:text-[#162623] transition-colors"
               >
                 {link.label}
               </button>
@@ -86,7 +86,9 @@ export function LandingNavbar() {
           <button
             onClick={() => setMobileOpen((v) => !v)}
             className="lg:hidden w-10 h-10 rounded-full flex items-center justify-center text-[#162623] hover:bg-[#F4F7F6]"
-            aria-label="Toggle menu"
+            aria-label="Toggle account menu"
+            aria-expanded={mobileOpen}
+            aria-controls="landing-account-menu"
           >
             {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
@@ -94,17 +96,8 @@ export function LandingNavbar() {
 
         {/* Mobile menu */}
         {mobileOpen && (
-          <div className="lg:hidden bg-white rounded-3xl border border-[#DCE4E1] p-5 mt-2 shadow-xl">
+          <div id="landing-account-menu" className="lg:hidden bg-white rounded-3xl border border-[#DCE4E1] p-5 mt-2 shadow-xl">
             <div className="flex flex-col gap-1">
-              {navLinks.map((link) => (
-                <button
-                  key={link.href}
-                  onClick={() => handleNavClick(link.href)}
-                  className="px-4 py-3 text-left text-base font-medium text-[#374742] hover:text-[#162623] rounded-xl hover:bg-[#F4F7F6]"
-                >
-                  {link.label}
-                </button>
-              ))}
               <div className="flex items-center gap-3 mt-3 pt-3 border-t border-[#DCE4E1]">
                 <div className="flex items-center gap-1 text-sm font-medium text-[#374742]">
                   <Globe className="h-4 w-4" />
