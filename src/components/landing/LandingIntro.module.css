@@ -1,0 +1,57 @@
+/* One entrance sequence per landing-page mount; no blocking splash screen. */
+.intro { --intro-ease: cubic-bezier(.22, 1, .36, 1); }
+.intro > header { animation: reveal-down .75s var(--intro-ease) .35s backwards; }
+.intro [data-intro="accent"] {
+  position: absolute; right: -2%; top: -3%; width: 46%; height: 46%;
+  border-radius: 2rem; background: #a4c867;
+  animation: accent-in 1.05s var(--intro-ease) backwards;
+}
+.intro [data-intro="photo"] {
+  animation: photo-in 1.2s var(--intro-ease) .22s backwards;
+}
+.intro [data-intro="copy"] > * {
+  animation: reveal-up .85s var(--intro-ease) .75s backwards;
+}
+.intro [data-intro="copy"] > h1 { animation-delay: .9s; }
+.intro [data-intro="copy"] > p { animation-delay: 1.05s; }
+.intro [data-intro="copy"] > div:nth-of-type(2) { animation-delay: 1.2s; }
+.intro [data-intro="copy"] > div:nth-of-type(3) { animation-delay: 1.35s; }
+.intro [data-intro="card-one"] { animation: card-left .9s var(--intro-ease) 1.1s backwards; }
+.intro [data-intro="card-two"] { animation: card-right .9s var(--intro-ease) 1.3s backwards; }
+.intro [data-intro="card-three"] { animation: reveal-up .9s var(--intro-ease) 1.5s backwards; }
+/* Keyboard navigation makes controls visible immediately, even during entrance. */
+.intro [data-intro="copy"] > *:focus-within,
+.intro > header:focus-within { animation: none; }
+@keyframes accent-in {
+  from { opacity: 0; transform: translateY(24px) scale(.65) rotate(-8deg); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes photo-in {
+  from { opacity: 0; transform: translateY(42px) scale(.88) rotate(4deg); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes reveal-up {
+  from { opacity: 0; transform: translateY(24px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes reveal-down {
+  from { opacity: 0; transform: translateY(-18px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes card-left {
+  from { opacity: 0; transform: translate(-28px, 18px) rotate(-4deg); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes card-right {
+  from { opacity: 0; transform: translate(28px, 18px) rotate(4deg); }
+  to { opacity: 1; transform: none; }
+}
+@media (max-width: 767px) {
+  .intro [data-intro="accent"] { right: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .intro > header,
+  .intro [data-intro],
+  .intro [data-intro="copy"] > *,
+  .intro [data-intro] * { animation: none !important; }
+}
