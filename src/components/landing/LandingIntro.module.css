@@ -55,3 +55,9 @@
   .intro [data-intro="copy"] > *,
   .intro [data-intro] * { animation: none !important; }
 }
+
+/* Leave room for the always-visible navigation row on compact screens. */
+@media (max-width: 1023px) {
+  .intro [id="home"] > div { padding-top: 11rem; }
+  .intro section[id] { scroll-margin-top: 10rem; }
+}
