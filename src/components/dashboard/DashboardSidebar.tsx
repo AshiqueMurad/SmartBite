@@ -1,7 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { motion, useReducedMotion } from "framer-motion";
+import React, { useState } from "react";
 import {
   Home,
   Sliders,
@@ -38,16 +37,8 @@ const navItems: NavItem[] = [
   { view: "settings", labelKey: "sidebar.profile", icon: Settings },
 ];
 
-// Preserve the last selection when a screen mounts a new sidebar.
-let lastSidebarView: View = "dashboard";
-
 export function DashboardSidebar({ activeView = "dashboard" }: { activeView?: View }) {
   const { t, lang } = useI18n();
-  const reduceMotion = useReducedMotion();
-  const [previousView] = useState(lastSidebarView);
-  useEffect(() => { lastSidebarView = activeView; }, [activeView]);
-  const activeIndex = navItems.findIndex((item) => item.view === activeView);
-  const previousIndex = navItems.findIndex((item) => item.view === previousView);
   const setView = useAppStore((s) => s.setView);
   const setLang = useAppStore((s) => s.setLang);
   const signOut = useAppStore((s) => s.signOut);
@@ -95,18 +86,8 @@ export function DashboardSidebar({ activeView = "dashboard" }: { activeView?: Vi
         </div>
       </div>
 
-      {/* A single moving surface connects the previous and next selections. */}
-      <nav className="flex-1 py-5 pl-4 pr-0 overflow-y-auto overflow-x-hidden no-scrollbar">
-        <div className="relative isolate flex flex-col gap-1.5">
-          {activeIndex >= 0 && (
-            <motion.div
-              aria-hidden="true"
-              className="pointer-events-none absolute top-0 inset-x-0 h-12 rounded-l-full bg-[#EEF3F1]"
-              initial={{ y: `${Math.max(0, previousIndex) * 3.375}rem` }}
-              animate={{ y: `${activeIndex * 3.375}rem` }}
-              transition={reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 360, damping: 34, mass: 0.8 }}
-            />
-          )}
+      {/* Navigation Links with True Seamless Concave Cutout */}
+      <nav className="flex-1 py-5 pl-4 pr-0 space-y-1.5 overflow-y-auto overflow-x-hidden no-scrollbar">
         {navItems.map((item) => {
           const Icon = item.icon;
           const isActive = activeView === item.view;
@@ -114,16 +95,26 @@ export function DashboardSidebar({ activeView = "dashboard" }: { activeView?: Vi
             <button
               key={item.view}
               type="button"
-              aria-current={isActive ? "page" : undefined}
-              style={{ boxShadow: "none" }}
               onClick={() => handleNav(item)}
               className={cn(
-                "relative w-full h-12 flex items-center gap-3.5 pl-5 pr-4 transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#2C5E53] border-0",
+                "relative w-full h-12 flex items-center gap-3.5 pl-5 pr-4 transition-colors focus:outline-none focus-visible:outline-none ring-0 border-0",
                 isActive
-                  ? "text-[#162623] rounded-l-full font-extrabold z-10"
+                  ? "bg-[#EEF3F1] text-[#162623] rounded-l-full font-extrabold z-10"
                   : "text-[#162623]/80 hover:text-[#162623] hover:bg-white/15 rounded-l-full font-semibold"
               )}
             >
+              {isActive && (
+                <>
+                  {/* Top-right seamless concave fillet */}
+                  <span className="pointer-events-none absolute -top-5 right-0 w-5 h-5 bg-[#EEF3F1]">
+                    <span className="block w-full h-full bg-[#A0B4AC] rounded-br-[20px]" />
+                  </span>
+                  {/* Bottom-right seamless concave fillet */}
+                  <span className="pointer-events-none absolute -bottom-5 right-0 w-5 h-5 bg-[#EEF3F1]">
+                    <span className="block w-full h-full bg-[#A0B4AC] rounded-tr-[20px]" />
+                  </span>
+                </>
+              )}
               <Icon
                 className={cn(
                   "h-4 w-4 flex-shrink-0",
@@ -142,7 +133,6 @@ export function DashboardSidebar({ activeView = "dashboard" }: { activeView?: Vi
             </button>
           );
         })}
-        </div>
       </nav>
 
       {/* Bottom Section: Logout */}
