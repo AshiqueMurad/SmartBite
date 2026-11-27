@@ -35,9 +35,6 @@ export function LandingHero() {
           <div className="grid lg:grid-cols-2 gap-10 lg:gap-12 items-center">
             {/* === Left column === */}
             <div
-
-
-
               data-intro="copy" className="flex flex-col justify-center"
             >
               {/* White pill badge */}
@@ -68,13 +65,13 @@ export function LandingHero() {
               <div className="mt-7 flex flex-col sm:flex-row gap-3">
                 <button
                   onClick={() => setView("signup")}
-                  className="bg-[#E06D53] hover:bg-[#C95B42] text-white font-bold rounded-full px-6 py-3 text-sm transition-colors shadow-md flex items-center justify-center"
+                  className="hero-action-primary bg-[#E06D53] hover:bg-[#C95B42] text-white font-bold rounded-full px-6 py-3 text-sm transition-colors shadow-md flex items-center justify-center"
                 >
                   {t("common.getStarted")}
                 </button>
                 <button
                   onClick={scrollToFeatures}
-                  className="bg-white border border-[#2C5E53] text-[#2C5E53] font-semibold rounded-full px-6 py-3 text-sm hover:bg-[#F4F7F6] transition-colors flex items-center justify-center"
+                  className="hero-action-secondary bg-white border border-[#2C5E53] text-[#2C5E53] font-semibold rounded-full px-6 py-3 text-sm hover:bg-[#F4F7F6] transition-colors flex items-center justify-center"
                 >
                   {t("hero.cta.secondary")}
                 </button>
@@ -113,9 +110,6 @@ export function LandingHero() {
 
             {/* === Right column: food photo + white floating cards === */}
             <div
-
-
-
               className="relative"
             >
               <div data-intro="visual" className="relative aspect-square max-w-lg mx-auto">
@@ -132,9 +126,6 @@ export function LandingHero() {
 
                 {/* Floating card 1: Top-left — Daily Calories */}
                 <div
-
-
-
                   data-intro="card-one" className="absolute -top-3 -left-2 sm:-left-6 bg-white rounded-2xl shadow-lg p-3.5 w-48"
                 >
                   <div className="flex items-center gap-2 mb-2">
@@ -154,9 +145,6 @@ export function LandingHero() {
 
                 {/* Floating card 2: Middle-right — Protein Progress ring */}
                 <div
-
-
-
                   data-intro="card-two" className="absolute top-1/3 -right-2 sm:-right-6 bg-white rounded-2xl shadow-lg p-3.5 w-44"
                 >
                   <div className="flex items-center gap-2 mb-2">
@@ -189,9 +177,6 @@ export function LandingHero() {
 
                 {/* Floating card 3: Bottom-right — AI Recognition */}
                 <div
-
-
-
                   data-intro="card-three" className="absolute -bottom-3 right-4 sm:right-8 bg-white rounded-2xl shadow-lg p-3 w-40"
                 >
                   <div className="flex items-center gap-2">
