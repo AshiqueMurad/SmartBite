@@ -52,7 +52,7 @@ export function DashboardSidebar({ activeView = "dashboard" }: { activeView?: Vi
   };
 
   const sidebarContent = (
-    <div className="flex flex-col h-full bg-[#A0B4AC] text-[#162623] relative select-none overflow-hidden">
+    <div className="flex flex-col h-full w-full rounded-[2rem] bg-[#A0B4AC] text-[#162623] relative select-none overflow-hidden shadow-[0_8px_28px_rgba(22,38,35,0.08)]">
       {/* Top Slightly Deeper Sage Profile Block (#92A89F) */}
       <div className="bg-[#92A89F] px-5 pt-5 pb-6 flex flex-col items-center flex-shrink-0">
         <div className="w-full flex items-center justify-between mb-4">
@@ -154,7 +154,7 @@ export function DashboardSidebar({ activeView = "dashboard" }: { activeView?: Vi
   return (
     <>
       {/* Desktop sidebar */}
-      <aside className="hidden lg:flex w-60 flex-shrink-0 lg:h-full">
+      <aside className="hidden lg:flex w-60 flex-shrink-0 lg:h-full p-2">
         {sidebarContent}
       </aside>
 
@@ -181,7 +181,7 @@ export function DashboardSidebar({ activeView = "dashboard" }: { activeView?: Vi
             className="absolute inset-0 bg-[#162623]/60 backdrop-blur-sm"
             onClick={() => setMobileOpen(false)}
           />
-          <div className="relative w-64 max-w-[80vw] h-full">
+          <div className="relative w-64 max-w-[calc(100vw-1rem)] h-[calc(100dvh-1rem)] m-2">
             <button
               type="button"
               onClick={() => setMobileOpen(false)}
