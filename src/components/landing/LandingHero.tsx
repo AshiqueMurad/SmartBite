@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState } from "react";
-import { motion } from "framer-motion";
 import { Sparkles, Flame, Camera, TrendingUp } from "lucide-react";
 import { useAppStore } from "@/store/useAppStore";
 import { useI18n } from "@/components/providers/AppProvider";
@@ -35,11 +34,11 @@ export function LandingHero() {
         <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="grid lg:grid-cols-2 gap-10 lg:gap-12 items-center">
             {/* === Left column === */}
-            <motion.div
-              initial={{ opacity: 0, y: 24 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.6 }}
-              className="flex flex-col justify-center"
+            <div
+
+
+
+              data-intro="copy" className="flex flex-col justify-center"
             >
               {/* White pill badge */}
               <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white shadow-sm mb-6 w-fit">
@@ -110,18 +109,19 @@ export function LandingHero() {
                   <div className="text-xs text-[#2C3F3A]">Loved by 12,000+ users</div>
                 </div>
               </div>
-            </motion.div>
+            </div>
 
             {/* === Right column: food photo + white floating cards === */}
-            <motion.div
-              initial={{ opacity: 0, scale: 0.96 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{ duration: 0.7, delay: 0.2 }}
+            <div
+
+
+
               className="relative"
             >
-              <div className="relative aspect-square max-w-lg mx-auto">
+              <div data-intro="visual" className="relative aspect-square max-w-lg mx-auto">
+                <div data-intro="accent" aria-hidden="true" />
                 {/* Main food photography — rounded-3xl, soft shadow */}
-                <div className="absolute inset-0 rounded-[2rem] overflow-hidden shadow-[0_24px_70px_rgba(22,38,35,0.20)]">
+                <div data-intro="photo" className="absolute inset-0 rounded-[2rem] overflow-hidden shadow-[0_24px_70px_rgba(22,38,35,0.20)]">
                   <img
                     src="https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=800&q=80&auto=format&fit=crop"
                     alt="Fresh healthy food bowl with colorful ingredients"
@@ -131,11 +131,11 @@ export function LandingHero() {
                 </div>
 
                 {/* Floating card 1: Top-left — Daily Calories */}
-                <motion.div
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.6, delay: 0.4 }}
-                  className="absolute -top-3 -left-2 sm:-left-6 bg-white rounded-2xl shadow-lg p-3.5 w-48 animate-float-soft"
+                <div
+
+
+
+                  data-intro="card-one" className="absolute -top-3 -left-2 sm:-left-6 bg-white rounded-2xl shadow-lg p-3.5 w-48"
                 >
                   <div className="flex items-center gap-2 mb-2">
                     <div className="w-7 h-7 rounded-lg bg-[#E3EDE9] flex items-center justify-center">
@@ -150,14 +150,14 @@ export function LandingHero() {
                   <div className="mt-2 h-1.5 bg-[#E3EDE9] rounded-full overflow-hidden">
                     <div className="h-full bg-[#2C5E53] rounded-full" style={{ width: "63%" }} />
                   </div>
-                </motion.div>
+                </div>
 
                 {/* Floating card 2: Middle-right — Protein Progress ring */}
-                <motion.div
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.6, delay: 0.6 }}
-                  className="absolute top-1/3 -right-2 sm:-right-6 bg-white rounded-2xl shadow-lg p-3.5 w-44 animate-float-soft-delayed"
+                <div
+
+
+
+                  data-intro="card-two" className="absolute top-1/3 -right-2 sm:-right-6 bg-white rounded-2xl shadow-lg p-3.5 w-44"
                 >
                   <div className="flex items-center gap-2 mb-2">
                     <div className="w-7 h-7 rounded-lg bg-[#E3EDE9] flex items-center justify-center">
@@ -185,14 +185,14 @@ export function LandingHero() {
                       <div className="text-[10px] text-[#4A5A55]">/ 120g</div>
                     </div>
                   </div>
-                </motion.div>
+                </div>
 
                 {/* Floating card 3: Bottom-right — AI Recognition */}
-                <motion.div
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.6, delay: 0.8 }}
-                  className="absolute -bottom-3 right-4 sm:right-8 bg-white rounded-2xl shadow-lg p-3 w-40 animate-float-soft-slow"
+                <div
+
+
+
+                  data-intro="card-three" className="absolute -bottom-3 right-4 sm:right-8 bg-white rounded-2xl shadow-lg p-3 w-40"
                 >
                   <div className="flex items-center gap-2">
                     <div className="w-8 h-8 rounded-lg bg-[#E3EDE9] flex items-center justify-center">
@@ -206,9 +206,9 @@ export function LandingHero() {
                       </div>
                     </div>
                   </div>
-                </motion.div>
+                </div>
               </div>
-            </motion.div>
+            </div>
           </div>
         </div>
       </div>
