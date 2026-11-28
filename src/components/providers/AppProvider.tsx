@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useMemo } from "react";
-import { useAppStore } from "@/store/useAppStore";
+import { useAppStore, startAccountSync, loadAccountData, syncAccountData } from "@/store/useAppStore";
 import { installClickFeedback } from "@/lib/click-feedback";
 import { translations, type Lang } from "@/lib/i18n";
 
@@ -24,6 +24,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const lang = useAppStore((s) => s.lang);
   const theme = useAppStore((s) => s.theme);
 
+  const syncError = useAppStore((s) => s.syncError);
+  useEffect(startAccountSync, []);
   useEffect(installClickFeedback, []);
 
   // Apply language to <html> for proper font rendering + accessibility
@@ -55,5 +57,5 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return { lang, t };
   }, [lang]);
 
-  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
+  return <I18nContext.Provider value={value}>{syncError && <div role="alert" className="fixed top-2 left-1/2 -translate-x-1/2 z-[10001] max-w-[95vw] w-max rounded-xl bg-white border border-orange-300 p-3 shadow-lg text-sm text-[#162623]">{syncError} <button className="ml-3 rounded-full px-3 py-1 font-bold" onClick={() => { const s=useAppStore.getState(); void (s.syncReady ? syncAccountData() : loadAccountData()).catch(()=>{}); }}>Retry</button></div>}{children}</I18nContext.Provider>;
 }

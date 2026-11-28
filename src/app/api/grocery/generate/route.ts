@@ -14,7 +14,7 @@ export async function POST(req: NextRequest) {
   ensureHistoricalPrices();
   const auth = await requireUser(req);
   if ("error" in auth) return auth.error;
-  const limited = aiRateLimit(req, auth.userId, "grocery-generate", { perUser: 30, perIp: 90 });
+  const limited = await aiRateLimit(req, auth.userId, "grocery-generate", { perUser: 30, perIp: 90 });
   if (limited) return limited;
 
   try {

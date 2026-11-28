@@ -10,7 +10,7 @@ export const runtime = "nodejs";
 const INVALID = "Invalid email or password.";
 
 export async function POST(req: NextRequest) {
-  if (rateLimited(`login:${clientKey(req)}`)) {
+  if (await rateLimited(`login:${clientKey(req)}`)) {
     return NextResponse.json({ error: "Too many sign-in attempts. Try again in 15 minutes." }, { status: 429 });
   }
 
@@ -29,7 +29,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const user = await db.user.findUnique({ where: { email } });
-    if (!user || !user.passwordHash) {
+    if (!user || user.email === "demo@smartbite.ai" || !user.passwordHash) {
       // Spend the same time as a real check so response timing does not reveal which emails exist.
       await hashPassword(password);
       return NextResponse.json({ error: INVALID }, { status: 401 });

@@ -387,7 +387,8 @@ export class AIGroceryPlannerService {
     if (!Array.isArray(proposal.items) || !proposal.items.length || proposal.items.length > 60) {
       throw new Error("Gemini did not return a usable grocery basket. Please try again.");
     }
-    const selectedIds = new Set(plannedItems.map(p => p.food.id));
+    const selectedItems = plannedItems.slice();
+    const selectedIds = new Set(selectedItems.map(p => p.food.id));
     plannedItems.length = 0;
     const seen = new Set<string>();
     for (const item of proposal.items) {
@@ -404,6 +405,11 @@ export class AIGroceryPlannerService {
         explanationEn: "Gemini proposal; final quantities and estimated costs validated by SmartBite.",
         explanationBn: String(item.reasonBn || "").slice(0,600)
       });
+    }
+
+    // Restore explicit selections even when the model omits them.
+    for (const selected of selectedItems) {
+      if (!seen.has(selected.food.id)) plannedItems.push(selected);
     }
 
     // Iterate: adjust quantities, add and swap catalog items until kcal and protein sit
@@ -458,6 +464,12 @@ export class AIGroceryPlannerService {
       };
     });
 
+    const finalIds = new Set(cleanItems.map(item => item.foodId));
+    for (const selected of selectedItems) {
+      if (!finalIds.has(selected.food.id)) {
+        throw new Error("Your selected ingredients cannot all fit this plan. Increase the budget, shorten the duration, or remove a selection.");
+      }
+    }
     const totalCost = Math.round(cleanItems.reduce((sum, item) => sum + item.itemTotal, 0) * 100) / 100;
     if (budgetLimit !== undefined && totalCost > budgetLimit) throw new Error("No valid basket fits this budget. Try a shorter duration or a larger budget.");
     const compromisesList: string[] = [];

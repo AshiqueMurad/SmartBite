@@ -12,7 +12,7 @@ export async function GET(req: NextRequest) {
 
   try {
     const user = await db.user.findUnique({ where: { id: userId } });
-    if (!user) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
+    if (!user || user.email === "demo@smartbite.ai") return NextResponse.json({ error: "Not signed in." }, { status: 401 });
     return NextResponse.json({ user: publicUser(user) });
   } catch (err) {
     console.error("[auth/me] error:", err);

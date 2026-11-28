@@ -115,21 +115,24 @@ async function normalizeImageToJpeg(dataUrl: string): Promise<{
 }
 
 async function callGeminiVision(jpegBase64: string, apiKey: string, systemPrompt: string): Promise<string> {
-  const models = [
+  const deadline = Date.now() + 35000;
+  const models = [...new Set([
     process.env.GEMINI_MODEL,
     "gemini-flash-lite-latest",
     "gemini-3-flash-preview",
     "gemini-flash-latest",
-  ].filter(Boolean) as string[];
+  ].filter(Boolean) as string[])];
   let lastErr: Error | null = null;
 
   for (const model of models) {
+    const remaining = deadline - Date.now();
+    if (remaining < 1000) break;
     try {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
       const res = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        signal: AbortSignal.timeout(15000),
+        signal: AbortSignal.timeout(Math.min(12000, remaining)),
         body: JSON.stringify({
           systemInstruction: {
             parts: [{ text: systemPrompt }],
@@ -452,7 +455,7 @@ function parseMealJson(rawContent: string): Partial<MealAnalysisResult> | null {
 export async function POST(req: NextRequest) {
   const auth = await requireUser(req);
   if ("error" in auth) return auth.error;
-  const limited = aiRateLimit(req, auth.userId, "scan-meal", { perUser: 20, perIp: 60 });
+  const limited = await aiRateLimit(req, auth.userId, "scan-meal", { perUser: 20, perIp: 60 });
   if (limited) return limited;
 
   try {

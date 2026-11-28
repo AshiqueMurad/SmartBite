@@ -51,6 +51,8 @@ export function SettingsScreen() {
   const signOut = useAppStore((s) => s.signOut);
   const [active, setActive] = useState<SettingsSection>("profile");
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [logoutError,setLogoutError] = useState("");
+  const [loggingOut,setLoggingOut] = useState(false);
   const { toast } = useToast();
 
   const memberSince = user?.createdAt
@@ -145,6 +147,7 @@ export function SettingsScreen() {
             <p className="mt-2 text-sm text-forest/60">
               You will be signed out of your account. Your data stays saved.
             </p>
+            {logoutError && <p role="alert" className="mt-3 text-sm text-red-700">{logoutError}</p>}
             <div className="mt-6 flex gap-2">
               <Button
                 variant="outline"
@@ -154,9 +157,12 @@ export function SettingsScreen() {
                 {t("common.cancel")}
               </Button>
               <Button
-                onClick={() => {
-                  setShowLogoutConfirm(false);
-                  signOut();
+                disabled={loggingOut}
+                onClick={async () => {
+                  setLoggingOut(true); setLogoutError("");
+                  try { await signOut(); setShowLogoutConfirm(false); }
+                  catch(error) { setLogoutError(error instanceof Error ? error.message : "Could not sign out. Please retry."); }
+                  finally { setLoggingOut(false); }
                 }}
                 className="flex-1 rounded-full bg-fat text-white hover:bg-fat/90"
               >

@@ -25,3 +25,11 @@ describe("Gemini grocery planning",()=>{
  await expect(aiGroceryPlannerService.generatePlan(input)).rejects.toThrow("invalid food");
  });
 });
+
+it("retains a selected food that Gemini omitted",async()=>{
+ vi.stubEnv("GEMINI_API_KEY","test-key");
+ vi.stubGlobal("fetch",vi.fn(async()=>new Response(JSON.stringify({candidates:[{content:{parts:[{text:JSON.stringify({items:[{foodId:"rice_miniket",quantity:1}]})}]}}]}))));
+ const selected={...input,budgetLimitBdt:1000,foodInspirations:["potato"]};
+ const plan=await aiGroceryPlannerService.generatePlan(selected);
+ expect(plan.items.some(f=>f.genericName.toLowerCase().includes("potato"))).toBe(true);
+});

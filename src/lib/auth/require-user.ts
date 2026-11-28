@@ -15,8 +15,8 @@ export async function requireUser(req: NextRequest): Promise<RequireUserResult> 
     return { error: NextResponse.json({ success: false, error: "Sign in to continue." }, { status: 401 }) };
   }
   try {
-    const user = await db.user.findUnique({ where: { id: userId }, select: { id: true } });
-    if (!user) {
+    const user = await db.user.findUnique({ where: { id: userId }, select: { id: true, email: true } });
+    if (!user || user.email === "demo@smartbite.ai") {
       return { error: NextResponse.json({ success: false, error: "Sign in to continue." }, { status: 401 }) };
     }
     return { userId: user.id };

@@ -4,8 +4,7 @@ import { quoteBestPrice } from "./pricing-engine";
 
 /**
  * One line of the basket. Locked lines were chosen by the user (scan or
- * inspiration): the optimizer may change their quantity, and removes them
- * only when nothing else satisfies the constraints.
+ * inspiration): the optimizer may change their quantity, but never removes or swaps them.
  */
 export interface BasketLine {
   food: FoodItemDefinition;
@@ -198,6 +197,7 @@ function neighbours(lines: BasketLine[], c: OptimizerConstraints): Candidate[] {
       out.push({ lines: next, move: null });
     }
 
+    if (line.locked) return; // Explicit selections may change quantity, but never disappear.
     out.push({
       lines: lines.filter((_, j) => j !== i),
       move: { kind: "remove", foodName: line.food.genericName },

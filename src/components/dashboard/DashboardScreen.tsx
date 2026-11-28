@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Plus, ScanLine } from "lucide-react";
 import { AppShell } from "./AppShell";
 import { useAppStore } from "@/store/useAppStore";
@@ -8,12 +8,14 @@ import { useI18n } from "@/components/providers/AppProvider";
 import { formatNumber } from "@/lib/nutrition";
 import type { MealType } from "@/lib/sample-data";
 import { FOOD_PHOTOS, foodPhoto } from "@/lib/food-photos";
-import { streakDays, weeklyActivityFor, macroShares } from "@/lib/dashboard-metrics";
+import { streakDays, weeklyActivityFor, macroShares, recentMeals, dayKey } from "@/lib/dashboard-metrics";
 
 const TREND_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"];
 
 export function DashboardScreen() {
   const { lang } = useI18n();
+  const [, setDay] = useState(dayKey);
+  useEffect(() => { const timer = setInterval(() => setDay(dayKey()), 30000); return () => clearInterval(timer); }, []);
   const targets = useAppStore((s) => s.targets);
   const foodDiary = useAppStore((s) => s.foodDiary);
   const getConsumedCalories = useAppStore((s) => s.getConsumedCalories);
@@ -58,7 +60,7 @@ export function DashboardScreen() {
     });
   })();
 
-  const displayedMeals = foodDiary.slice(0, 4);
+  const displayedMeals = recentMeals(foodDiary);
 
   const categoryLabel = (mealType: MealType) => {
     switch (mealType) {

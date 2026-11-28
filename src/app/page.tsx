@@ -21,6 +21,8 @@ const EASE: [number, number, number, number] = [0.65, 0, 0.35, 1];
 
 export default function Home() {
   const view = useAppStore((s) => s.view);
+  const syncReady = useAppStore((s) => s.syncReady);
+  const syncError = useAppStore((s) => s.syncError);
   const isAuthed = useAppStore((s) => s.isAuthed);
   const onboardingProfile = useAppStore((s) => s.onboardingProfile);
   const [hydrated, setHydrated] = useState(false);
@@ -58,10 +60,10 @@ export default function Home() {
   }, [hydrated, view, isAuthed, onboardingProfile]);
 
   // Show a minimal loader during initial hydration to avoid mismatch
-  if (!hydrated) {
+  if (!hydrated || (isAuthed && !syncReady)) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
-        <div className="w-10 h-10 rounded-full border-3 border-forest/15 border-t-lime animate-spin" />
+        <p className="text-sm text-forest">{syncError ? "Your data could not be loaded. Use Retry above." : "Loading your saved data..."}</p>
       </div>
     );
   }

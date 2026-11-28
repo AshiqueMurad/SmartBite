@@ -10,7 +10,8 @@ import type {
   NutritionTargets,
 } from "@/lib/nutrition";
 import { calculateTargets } from "@/lib/nutrition";
-import { dayKey } from "@/lib/dashboard-metrics";
+import { accountDataSchema, emptyAccountData, mergeAccountData, type AccountData } from "@/lib/account-data";
+import { dayKey, dailyTotals } from "@/lib/dashboard-metrics";
 import type {
   FoodItem,
   DailyTask,
@@ -41,6 +42,7 @@ export interface User {
   fullName: string;
   email: string;
   createdAt: string;
+  isDemo?: boolean;
 }
 
 export interface OnboardingProfile {
@@ -68,7 +70,10 @@ export interface AppState {
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (name: string, email: string, password: string) => Promise<void>;
   signInDemo: () => Promise<void>;
-  signOut: () => void;
+  signOut: () => Promise<void>;
+  syncBase: AccountData | null;
+  syncReady: boolean;
+  syncError: string | null;
   restoreSession: () => Promise<void>;
   lastUserId: string | null; // id of the account whose local data is on this device
 
@@ -138,8 +143,9 @@ function applyUser(set: StoreSet, get: StoreGet, u: User) {
     user: u,
     isAuthed: true,
     lastUserId: u.id,
+    syncReady:false,
     ...(switching
-      ? { foodDiary: [], weightLog: [], onboardingProfile: null, targets: null, stagedVisionItems: null, stagedDietaryPivot: null }
+      ? { foodDiary: [], weightLog: [], onboardingProfile: null, targets: null, tasks: [], reminders: [], streak:0, syncBase:null, syncError:null, stagedVisionItems: null, stagedDietaryPivot: null }
       : {}),
   });
 }
@@ -169,19 +175,26 @@ export const useAppStore = create<AppState>()(
       user: null,
       isAuthed: false,
       lastUserId: null,
+      syncBase:null, syncReady:false, syncError:null,
       signIn: async (email, password) => {
+        if (get().isAuthed) { if (!get().syncReady) await loadAccountData(); await syncAccountData(); }
         const data = await postAuth("/api/auth/login", { email, password });
         applyUser(set, get, data.user);
+        if (!data.user.isDemo) await loadAccountData();
       },
       signUp: async (name, email, password) => {
+        if (get().isAuthed) { if (!get().syncReady) await loadAccountData(); await syncAccountData(); }
         const data = await postAuth("/api/auth/signup", { name, email, password });
         applyUser(set, get, data.user);
+        if (!data.user.isDemo) await loadAccountData();
       },
       signInDemo: async () => {
-        // Starts a real server session for the shared demo account (created on first use).
+        // Starts a real server session for the isolated demo account.
+        if (get().isAuthed) { if (!get().syncReady) await loadAccountData(); await syncAccountData(); }
         const data = await postAuth("/api/auth/demo", {});
         const sameAccount = get().lastUserId === data.user.id && get().onboardingProfile !== null;
         applyUser(set, get, data.user);
+        if (!data.user.isDemo) await loadAccountData();
         if (sameAccount) {
           // Returning to the demo on this device: keep whatever the user changed.
           set({ view: "dashboard" });
@@ -200,17 +213,21 @@ export const useAppStore = create<AppState>()(
         set({
           onboardingProfile: demoProfile,
           targets: demoTargets,
-          foodDiary: SAMPLE_FOOD_DIARY,
+          foodDiary: SAMPLE_FOOD_DIARY.map(f=>({...f,loggedOn:dayKey()})),
           weightLog: [],
           tasks: SAMPLE_TASKS,
           reminders: SAMPLE_REMINDERS,
           streak: 7,
           view: "dashboard",
         });
+        await loadAccountData();
       },
-      signOut: () => {
-        fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
-        set({ user: null, isAuthed: false, view: "landing", onboardingStep: 0 });
+      signOut: async () => {
+        if (!get().syncReady) await loadAccountData();
+        await syncAccountData();
+        const response=await fetch("/api/auth/logout",{method:"POST",signal:AbortSignal.timeout(10000)});
+        if(!response.ok) throw new Error("Could not sign out. Please try again.");
+        set({user:null,isAuthed:false,view:"landing",onboardingStep:0,syncReady:false,syncError:null});
       },
       restoreSession: async () => {
         try {
@@ -218,11 +235,12 @@ export const useAppStore = create<AppState>()(
           if (res.ok) {
             const data = (await res.json()) as { user: User };
             applyUser(set, get, data.user);
+            await loadAccountData();
           } else if (get().isAuthed) {
             set({ user: null, isAuthed: false });
           }
         } catch {
-          // Offline: keep the locally remembered session until the server can be reached.
+          if (get().isAuthed) set({syncError:"Could not connect to your account. Check your connection and retry."});
         }
       },
 
@@ -295,12 +313,12 @@ export const useAppStore = create<AppState>()(
 
       // Computed
       getConsumedCalories: () =>
-        get().foodDiary.reduce((sum, f) => sum + f.calories, 0),
+        dailyTotals(get().foodDiary).calories,
       getConsumedProtein: () =>
-        get().foodDiary.reduce((sum, f) => sum + f.protein, 0),
+        dailyTotals(get().foodDiary).protein,
       getConsumedCarbs: () =>
-        get().foodDiary.reduce((sum, f) => sum + f.carbs, 0),
-      getConsumedFat: () => get().foodDiary.reduce((sum, f) => sum + f.fat, 0),
+        dailyTotals(get().foodDiary).carbs,
+      getConsumedFat: () => dailyTotals(get().foodDiary).fat,
       // One weight entry per day: logging again the same day replaces the earlier value.
       logWeight: (kg) => {
         const today = dayKey();
@@ -342,6 +360,7 @@ export const useAppStore = create<AppState>()(
         user: state.user,
         isAuthed: state.isAuthed,
         lastUserId: state.lastUserId,
+        syncBase:state.syncBase,
         onboardingProfile: state.onboardingProfile,
         targets: state.targets,
         foodDiary: state.foodDiary,
@@ -354,3 +373,103 @@ export const useAppStore = create<AppState>()(
     }
   )
 );
+
+let syncing: Promise<void> | null = null;
+let loading: Promise<void> | null = null;
+
+function snapshot(s: AppState): AccountData {
+  return {
+    onboardingProfile:s.onboardingProfile,
+    foodDiary:s.foodDiary.map(f=>({...f, loggedOn:f.loggedOn ?? dayKey()})),
+    weightLog:s.weightLog, tasks:s.tasks, reminders:s.reminders,
+  };
+}
+function applyData(data: AccountData) {
+  useAppStore.setState({...data, targets:data.onboardingProfile ? calculateTargets(data.onboardingProfile) : null});
+}
+/** Serialize writes; merge edits made while the request was in flight into the response. */
+export async function syncAccountData(): Promise<void> {
+  if (syncing) return syncing;
+  syncing = (async () => {
+    while (true) {
+      const s = useAppStore.getState();
+      if (!s.isAuthed || !s.user || !s.syncReady || !s.syncBase) return;
+      const data = snapshot(s);
+      if (JSON.stringify(data) === JSON.stringify(s.syncBase)) {
+        useAppStore.setState({syncError:null});
+        return;
+      }
+      const userId=s.user.id;
+      const response=await fetch("/api/account-data",{
+        method:"PUT",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({base:s.syncBase,data}),
+        signal:AbortSignal.timeout(15000),
+      });
+      if (!response.ok) throw new Error("Your latest changes are saved on this device but have not synced. Please retry before signing out.");
+      const payload=await response.json();
+      const saved=accountDataSchema.parse(payload.data);
+      const current=useAppStore.getState();
+      if (current.user?.id !== userId) return;
+      const merged=mergeAccountData(data,snapshot(current),saved);
+      useAppStore.setState({syncBase:saved,syncError:null});
+      applyData(merged);
+    }
+  })().catch(error=>{
+    useAppStore.setState({syncError:error instanceof Error ? error.message : "Could not sync your data."});
+    throw error;
+  }).finally(()=>{syncing=null;});
+  return syncing;
+}
+export async function loadAccountData(): Promise<void> {
+  if (loading) return loading;
+  loading=(async()=>{
+    const s=useAppStore.getState();
+    if (!s.user || !s.isAuthed) return;
+    const userId=s.user.id;
+    useAppStore.setState({syncReady:false});
+    const response=await fetch("/api/account-data",{cache:"no-store",signal:AbortSignal.timeout(15000)});
+    if (!response.ok) throw new Error("Could not load your saved data. Please retry.");
+    const payload=await response.json();
+    const remote=payload.data ? accountDataSchema.parse(payload.data) : emptyAccountData();
+    const current=useAppStore.getState();
+    if(current.user?.id !== userId) return;
+    const local=snapshot(current);
+    const merged=current.syncBase
+      ? mergeAccountData(current.syncBase,local,remote)
+      : mergeAccountData(emptyAccountData(),remote,local);
+    applyData(merged);
+    useAppStore.setState({syncBase:remote,syncReady:true,syncError:null});
+    await syncAccountData();
+  })().catch(error=>{
+    useAppStore.setState({syncError:error instanceof Error ? error.message : "Could not load your data."});
+    throw error;
+  }).finally(()=>{loading=null;});
+  return loading;
+}
+export function startAccountSync() {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const retry=()=> {
+    const s=useAppStore.getState();
+    if (!s.isAuthed) return;
+    void (s.syncReady ? syncAccountData() : loadAccountData()).catch(()=>{});
+  };
+  const unsubscribe=useAppStore.subscribe((state,previous)=>{
+    if (state.syncReady && state.isAuthed && (
+      state.onboardingProfile!==previous.onboardingProfile || state.foodDiary!==previous.foodDiary ||
+      state.weightLog!==previous.weightLog || state.tasks!==previous.tasks || state.reminders!==previous.reminders
+    )) {
+      clearTimeout(timer);
+      timer=setTimeout(retry,400);
+    }
+  });
+  const interval=setInterval(retry,30000);
+  window.addEventListener("online",retry);
+  const beforeUnload=(event:BeforeUnloadEvent)=>{
+    const s=useAppStore.getState();
+    if(s.isAuthed && s.syncBase && JSON.stringify(snapshot(s))!==JSON.stringify(s.syncBase)) {
+      event.preventDefault(); event.returnValue="";
+    }
+  };
+  window.addEventListener("beforeunload",beforeUnload);
+  return ()=>{unsubscribe();clearTimeout(timer);clearInterval(interval);window.removeEventListener("online",retry);window.removeEventListener("beforeunload",beforeUnload);};
+}

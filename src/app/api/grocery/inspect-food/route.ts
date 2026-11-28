@@ -9,7 +9,7 @@ export const runtime = "nodejs";
 export async function POST(req: NextRequest) {
   const auth = await requireUser(req);
   if ("error" in auth) return auth.error;
-  const limited = aiRateLimit(req, auth.userId, "inspect-food", { perUser: 40, perIp: 120 });
+  const limited = await aiRateLimit(req, auth.userId, "inspect-food", { perUser: 40, perIp: 120 });
   if (limited) return limited;
 
   try {

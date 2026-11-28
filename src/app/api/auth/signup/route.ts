@@ -8,7 +8,7 @@ import { clientKey, rateLimited } from "@/lib/auth/rate-limit";
 export const runtime = "nodejs";
 
 export async function POST(req: NextRequest) {
-  if (rateLimited(`signup:${clientKey(req)}`)) {
+  if (await rateLimited(`signup:${clientKey(req)}`)) {
     return NextResponse.json({ error: "Too many attempts. Try again in 15 minutes." }, { status: 429 });
   }
 

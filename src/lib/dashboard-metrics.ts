@@ -68,3 +68,17 @@ export function macroShares(protein: number, carbs: number, fat: number) {
   const c = Math.round((carbs / total) * 100);
   return { protein: p, carbs: c, fat: Math.max(0, 100 - p - c) };
 }
+
+/** Only entries stamped with this local calendar day count toward daily totals. */
+export function dailyTotals(items: FoodItem[], now = new Date()) {
+  return items.filter(f => f.loggedOn === dayKey(now)).reduce((sum,f) => ({
+    calories:sum.calories+f.calories, protein:sum.protein+f.protein,
+    carbs:sum.carbs+f.carbs, fat:sum.fat+f.fat,
+  }),{calories:0,protein:0,carbs:0,fat:0});
+}
+export function recentMeals(items: FoodItem[], limit = 4) {
+  return items.map((food,index)=>({food,index})).sort((a,b)=>
+    (b.food.loggedOn ?? '').localeCompare(a.food.loggedOn ?? '') ||
+    b.food.time.localeCompare(a.food.time) || b.index-a.index
+  ).slice(0,limit).map(x=>x.food);
+}

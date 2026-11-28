@@ -6,6 +6,7 @@ import { aiRateLimit } from "../src/lib/auth/rate-limit";
 // In-memory stand-in for the database. Only the calls the guarded routes make are provided.
 const users = new Set(["user-a", "user-b"]);
 const db = vi.hoisted(() => ({
+  rateLimitBucket:{upsert:vi.fn(),deleteMany:vi.fn()},
   user: { findUnique: vi.fn() },
   userFoodPreference: { findUnique: vi.fn(), upsert: vi.fn() },
   savedGroceryList: { findMany: vi.fn(), create: vi.fn(), findFirst: vi.fn(), delete: vi.fn() },
@@ -14,6 +15,10 @@ vi.mock("@/lib/db", () => ({ db }));
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.stubGlobal("fetch",vi.fn(async()=>new Response("{}",{status:503})));
+  const counts=new Map<string,number>();
+  db.rateLimitBucket.upsert.mockImplementation(async ({where})=>{const count=(counts.get(where.key)??0)+1;counts.set(where.key,count);return {count};});
+  db.rateLimitBucket.deleteMany.mockResolvedValue({});
   db.user.findUnique.mockImplementation(async ({ where }: { where: { id: string } }) =>
     users.has(where.id) ? { id: where.id } : null
   );
@@ -128,24 +133,24 @@ describe("auth: identity comes from the session, never from the request", () => 
 describe("rate limits on AI routes", () => {
   const ip = (addr: string) => new Headers({ "x-forwarded-for": addr });
 
-  it("blocks a user after the per-user limit", () => {
+  it("blocks a user after the per-user limit", async () => {
     const r = (n: number) => new NextRequest("http://localhost/x", { headers: ip(`10.0.0.${n}`) });
-    const results = Array.from({ length: 21 }, (_, i) => aiRateLimit(r(100 + i), "rl-user-1", "t-user", { perUser: 20, perIp: 1000 }));
+    const results = await Promise.all(Array.from({ length: 21 }, (_, i) => aiRateLimit(r(100 + i), "rl-user-1", "t-user", { perUser: 20, perIp: 1000 })));
     expect(results.slice(0, 20).every((x) => x === null)).toBe(true);
     expect(results[20]?.status).toBe(429);
   });
 
-  it("blocks an IP after the per-IP limit, even across different users", () => {
+  it("blocks an IP after the per-IP limit, even across different users", async () => {
     const same = new NextRequest("http://localhost/x", { headers: ip("203.0.113.9") });
-    const results = Array.from({ length: 4 }, (_, i) => aiRateLimit(same, `rl-ip-user-${i}`, "t-ip", { perUser: 100, perIp: 3 }));
+    const results = await Promise.all(Array.from({ length: 4 }, (_, i) => aiRateLimit(same, `rl-ip-user-${i}`, "t-ip", { perUser: 100, perIp: 3 })));
     expect(results[2]).toBeNull();
     expect(results[3]?.status).toBe(429);
   });
 
-  it("uses the rightmost X-Forwarded-For address so a client cannot spoof its way out", () => {
+  it("uses the rightmost X-Forwarded-For address so a client cannot spoof its way out", async () => {
     const spoof = (fake: string) => new NextRequest("http://localhost/x", { headers: ip(`${fake}, 198.51.100.7`) });
-    const a = aiRateLimit(spoof("1.1.1.1"), "rl-spoof-user-a", "t-spoof", { perUser: 100, perIp: 1 });
-    const b = aiRateLimit(spoof("2.2.2.2"), "rl-spoof-user-b", "t-spoof", { perUser: 100, perIp: 1 });
+    const a = await aiRateLimit(spoof("1.1.1.1"), "rl-spoof-user-a", "t-spoof", { perUser: 100, perIp: 1 });
+    const b = await aiRateLimit(spoof("2.2.2.2"), "rl-spoof-user-b", "t-spoof", { perUser: 100, perIp: 1 });
     expect(a).toBeNull();
     expect(b?.status).toBe(429);
   });

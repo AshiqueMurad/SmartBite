@@ -43,6 +43,8 @@ export function DashboardSidebar({ activeView = "dashboard" }: { activeView?: Vi
   const user = useAppStore((s) => s.user);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [logoutError,setLogoutError] = useState("");
+  const [loggingOut,setLoggingOut] = useState(false);
 
   const handleNav = (item: NavItem) => {
     setView(item.view);
@@ -207,6 +209,7 @@ export function DashboardSidebar({ activeView = "dashboard" }: { activeView?: Vi
             <p className="mt-2 text-sm text-[#4A5A55]">
               You will be signed out of your account. Your data stays saved.
             </p>
+            {logoutError && <p role="alert" className="mt-3 text-sm text-red-700">{logoutError}</p>}
             <div className="mt-6 flex gap-2">
               <Button
                 variant="outline"
@@ -216,9 +219,12 @@ export function DashboardSidebar({ activeView = "dashboard" }: { activeView?: Vi
                 {t("common.cancel")}
               </Button>
               <Button
-                onClick={() => {
-                  setShowLogoutConfirm(false);
-                  signOut();
+                disabled={loggingOut}
+                onClick={async () => {
+                  setLoggingOut(true); setLogoutError("");
+                  try { await signOut(); setShowLogoutConfirm(false); }
+                  catch(error) { setLogoutError(error instanceof Error ? error.message : "Could not sign out. Please retry."); }
+                  finally { setLoggingOut(false); }
                 }}
                 className="flex-1 rounded-full bg-[#E06D53] text-white hover:bg-[#C95B42]"
               >
