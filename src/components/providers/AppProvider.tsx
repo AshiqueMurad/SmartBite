@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useEffect, useMemo } from "react";
 import { useAppStore } from "@/store/useAppStore";
+import { installClickFeedback } from "@/lib/click-feedback";
 import { translations, type Lang } from "@/lib/i18n";
 
 interface I18nContextValue {
@@ -22,6 +23,8 @@ export function useI18n() {
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const lang = useAppStore((s) => s.lang);
   const theme = useAppStore((s) => s.theme);
+
+  useEffect(installClickFeedback, []);
 
   // Apply language to <html> for proper font rendering + accessibility
   useEffect(() => {
