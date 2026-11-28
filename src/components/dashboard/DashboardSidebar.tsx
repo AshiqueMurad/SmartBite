@@ -12,7 +12,6 @@ import {
   Menu,
   X,
   BookOpen,
-  Calendar,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Logo } from "@/components/shared/Logo";
@@ -34,7 +33,6 @@ const navItems: NavItem[] = [
   { view: "shopping", labelKey: "sidebar.shopping", icon: ShoppingBasket },
   { view: "analytics", labelKey: "sidebar.analytics", icon: BarChart3 },
   { view: "onboarding", labelKey: "sidebar.personalization", icon: Sliders },
-  { view: "settings", labelKey: "sidebar.profile", icon: Settings },
 ];
 
 export function DashboardSidebar({ activeView = "dashboard" }: { activeView?: View }) {
@@ -52,9 +50,9 @@ export function DashboardSidebar({ activeView = "dashboard" }: { activeView?: Vi
   };
 
   const sidebarContent = (
-    <div className="flex flex-col h-full w-full rounded-[2rem] bg-[#A0B4AC] text-[#162623] relative select-none overflow-hidden shadow-[0_8px_28px_rgba(22,38,35,0.08)]">
+    <div className="flex flex-col h-full w-full rounded-[2rem] bg-[#A0B4AC] text-[#162623] relative select-none overflow-hidden shadow-[inset_4px_4px_10px_rgba(255,255,255,0.42),inset_-4px_-4px_10px_rgba(52,78,66,0.18),0_5px_14px_rgba(30,56,44,0.18)]">
       {/* Top Slightly Deeper Sage Profile Block (#92A89F) */}
-      <div className="bg-[#92A89F] px-5 pt-5 pb-6 flex flex-col items-center flex-shrink-0">
+      <div className="mx-3 mt-3 rounded-[1.65rem] bg-[#A6B9AF] px-3 pt-3 pb-5 flex flex-col items-center flex-shrink-0 shadow-[7px_8px_14px_rgba(52,78,66,0.28),-5px_-5px_12px_rgba(239,248,241,0.48),inset_1px_1px_4px_rgba(255,255,255,0.3)]">
         <div className="w-full flex items-center justify-between mb-4">
           <Logo variant="dark" size="sm" />
           <button
@@ -87,7 +85,7 @@ export function DashboardSidebar({ activeView = "dashboard" }: { activeView?: Vi
       </div>
 
       {/* Navigation Links with True Seamless Concave Cutout */}
-      <nav className="flex-1 py-5 pl-4 pr-0 space-y-1.5 overflow-y-auto overflow-x-hidden no-scrollbar">
+      <nav className="flex-1 min-h-0 pt-6 pb-3 pl-4 pr-0 space-y-1 overflow-y-auto overflow-x-hidden no-scrollbar">
         {navItems.map((item) => {
           const Icon = item.icon;
           const isActive = activeView === item.view;
@@ -95,12 +93,13 @@ export function DashboardSidebar({ activeView = "dashboard" }: { activeView?: Vi
             <button
               key={item.view}
               type="button"
+              aria-current={isActive ? "page" : undefined}
               onClick={() => handleNav(item)}
               className={cn(
-                "relative w-full h-12 flex items-center gap-3.5 pl-5 pr-4 transition-colors focus:outline-none focus-visible:outline-none ring-0 border-0",
+                "relative w-full h-12 flex items-center gap-3.5 pl-4 pr-3 !translate-none !scale-none transition-colors focus-visible:!outline-2 focus-visible:!outline-[#2C5E53] focus-visible:!outline-offset-[-3px] ring-0 border-0",
                 isActive
-                  ? "bg-[#EEF3F1] text-[#162623] rounded-l-full font-extrabold z-10"
-                  : "text-[#162623]/80 hover:text-[#162623] hover:bg-white/15 rounded-l-full font-semibold"
+                  ? "bg-[#EEF3F1] text-[#162623] rounded-l-full font-extrabold z-10 !shadow-[inset_4px_4px_7px_rgba(62,88,75,0.25),inset_-3px_-3px_6px_rgba(255,255,255,0.9),0_-5px_9px_rgba(235,247,237,0.45)]"
+                  : "text-[#162623]/80 hover:text-[#162623] hover:bg-white/15 rounded-l-full font-semibold !shadow-none"
               )}
             >
               {isActive && (
@@ -117,14 +116,14 @@ export function DashboardSidebar({ activeView = "dashboard" }: { activeView?: Vi
               )}
               <Icon
                 className={cn(
-                  "h-4 w-4 flex-shrink-0",
+                  "h-5 w-5 flex-shrink-0",
                   isActive ? "text-[#E06D53]" : "text-[#2C5E53]"
                 )}
                 strokeWidth={isActive ? 2.2 : 1.9}
               />
               <span
                 className={cn(
-                  "uppercase tracking-wider text-xs truncate",
+                  "uppercase tracking-normal text-xs truncate",
                   isActive ? "font-extrabold text-[#162623]" : "font-semibold text-[#162623]/85"
                 )}
               >
@@ -135,16 +134,25 @@ export function DashboardSidebar({ activeView = "dashboard" }: { activeView?: Vi
         })}
       </nav>
 
-      {/* Bottom Section: Logout */}
-      <div className="px-5 pb-5 pt-2 flex-shrink-0">
+      {/* Raised settings and logout panel */}
+      <div className="mx-3 mb-4 mt-3 p-2 rounded-[1.65rem] bg-[#A6B9AF] flex-shrink-0 shadow-[7px_8px_14px_rgba(52,78,66,0.25),-5px_-5px_12px_rgba(239,248,241,0.48)]">
+        <button
+          type="button"
+          onClick={() => { setView("settings"); setMobileOpen(false); }}
+          aria-current={activeView === "settings" ? "page" : undefined}
+          className={cn("w-full min-h-12 px-3 rounded-2xl flex items-center gap-3 text-xs font-semibold uppercase !shadow-none !translate-none !scale-none hover:bg-white/15 focus-visible:!outline-[#2C5E53]", activeView === "settings" && "bg-[#EEF3F1]")}
+        >
+          <Settings className="h-5 w-5 shrink-0 text-[#2C5E53]" />
+          <span>{t("sidebar.profile")}</span>
+        </button>
         <button
           type="button"
           onClick={() => setShowLogoutConfirm(true)}
-          className="w-full h-10 px-4 rounded-full bg-[#162623]/10 hover:bg-[#E06D53] text-[#162623] hover:text-white flex items-center justify-center gap-2 text-xs font-bold uppercase tracking-wider transition-colors focus:outline-none"
+          className="w-full min-h-12 px-3 rounded-2xl hover:bg-white/15 text-[#162623] flex items-center gap-3 text-xs font-semibold uppercase !shadow-none !translate-none !scale-none transition-colors focus-visible:!outline-[#2C5E53]"
           title={t("sidebar.logout")}
           aria-label={t("sidebar.logout")}
         >
-          <LogOut className="h-3.5 w-3.5" />
+          <LogOut className="h-5 w-5 text-[#2C5E53]" />
           <span>{t("sidebar.logout")}</span>
         </button>
       </div>
@@ -185,7 +193,7 @@ export function DashboardSidebar({ activeView = "dashboard" }: { activeView?: Vi
             <button
               type="button"
               onClick={() => setMobileOpen(false)}
-              className="absolute top-3 right-3 z-10 p-2 rounded-lg text-white hover:bg-white/10 focus:outline-none"
+              className="absolute top-3 -right-12 z-10 p-2 rounded-lg text-white hover:bg-white/10 focus:outline-none"
               aria-label="Close menu"
             >
               <X className="h-5 w-5" />
