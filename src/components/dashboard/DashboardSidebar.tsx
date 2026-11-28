@@ -84,8 +84,8 @@ export function DashboardSidebar({ activeView = "dashboard" }: { activeView?: Vi
         </div>
       </div>
 
-      {/* Navigation Links with True Seamless Concave Cutout */}
-      <nav className="flex-1 min-h-0 pt-6 pb-3 pl-4 pr-0 space-y-1 overflow-y-auto overflow-x-hidden no-scrollbar">
+      {/* Smooth rounded navigation highlights */}
+      <nav className="flex-1 min-h-0 pt-6 pb-3 px-3 space-y-1 overflow-y-auto overflow-x-hidden no-scrollbar">
         {navItems.map((item) => {
           const Icon = item.icon;
           const isActive = activeView === item.view;
@@ -98,22 +98,11 @@ export function DashboardSidebar({ activeView = "dashboard" }: { activeView?: Vi
               className={cn(
                 "relative w-full h-12 flex items-center gap-3.5 pl-4 pr-3 !translate-none !scale-none transition-colors focus-visible:!outline-2 focus-visible:!outline-[#2C5E53] focus-visible:!outline-offset-[-3px] ring-0 border-0",
                 isActive
-                  ? "bg-[#EEF3F1] text-[#162623] rounded-l-full font-extrabold z-10 !shadow-[inset_4px_4px_7px_rgba(62,88,75,0.25),inset_-3px_-3px_6px_rgba(255,255,255,0.9),0_-5px_9px_rgba(235,247,237,0.45)]"
-                  : "text-[#162623]/80 hover:text-[#162623] hover:bg-white/15 rounded-l-full font-semibold !shadow-none"
+                  ? "bg-[#EEF3F1] text-[#162623] rounded-full font-extrabold z-10 !shadow-[inset_4px_4px_7px_rgba(62,88,75,0.25),inset_-3px_-3px_6px_rgba(255,255,255,0.9),0_-5px_9px_rgba(235,247,237,0.45)]"
+                  : "text-[#162623]/80 hover:text-[#162623] hover:bg-white/15 rounded-full font-semibold !shadow-none"
               )}
             >
-              {isActive && (
-                <>
-                  {/* Top-right seamless concave fillet */}
-                  <span className="pointer-events-none absolute -top-5 right-0 w-5 h-5 bg-[#EEF3F1]">
-                    <span className="block w-full h-full bg-[#A0B4AC] rounded-br-[20px]" />
-                  </span>
-                  {/* Bottom-right seamless concave fillet */}
-                  <span className="pointer-events-none absolute -bottom-5 right-0 w-5 h-5 bg-[#EEF3F1]">
-                    <span className="block w-full h-full bg-[#A0B4AC] rounded-tr-[20px]" />
-                  </span>
-                </>
-              )}
+
               <Icon
                 className={cn(
                   "h-5 w-5 flex-shrink-0",
