@@ -813,7 +813,7 @@ export function ShoppingScreen() {
                     <div className="rounded-2xl border border-[#F2D15B] bg-[#FFFBEA] p-3 text-xs text-[#856404] flex items-start gap-2">
                       <Info className="h-4 w-4 shrink-0 mt-0.5" />
                       <div>
-                        <span className="font-bold">Budget Compromise & Substitution: </span>
+                        <span className="font-bold">Plan adjustments: </span>
                         {planResult.budgetAnalysis.compromisesMade}
                       </div>
                     </div>

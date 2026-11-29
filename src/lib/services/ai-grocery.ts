@@ -426,6 +426,8 @@ export class AIGroceryPlannerService {
       tolerance: TARGET_TOLERANCE,
       pool: availableFoods,
       coreGroups: buildCoreGroups(availableFoods),
+      minimizeCost: input.budgetMode === "cheapest",
+      preferredIds: input.budgetMode === "cheapest" ? undefined : new Set(plannedItems.map(p => p.food.id)),
     };
     const initialLines: BasketLine[] = plannedItems.map((p) => ({
       food: p.food,
@@ -473,15 +475,10 @@ export class AIGroceryPlannerService {
     const totalCost = Math.round(cleanItems.reduce((sum, item) => sum + item.itemTotal, 0) * 100) / 100;
     if (budgetLimit !== undefined && totalCost > budgetLimit) throw new Error("No valid basket fits this budget. Try a shorter duration or a larger budget.");
     const compromisesList: string[] = [];
-    for (const move of optimized.moves) {
-      if (move.kind === "swap") {
-        compromisesList.push(`Replaced ${move.replacedName} with ${move.foodName}.`);
-      } else if (move.kind === "add") {
-        compromisesList.push(`Added ${move.foodName}${move.replacedName ? ` (reduced ${move.replacedName})` : ""}.`);
-      } else {
-        compromisesList.push(`Dropped ${move.foodName}.`);
-      }
-    }
+    const removed = plannedItems.filter(p => !finalIds.has(p.food.id)).map(p => p.food.genericName);
+    const added = optimized.lines.filter(l => !plannedById.has(l.food.id)).map(l => l.food.genericName);
+    if (removed.length) compromisesList.push("Removed from the initial AI proposal to balance nutrition, variety and the budget: " + removed.join(", ") + ".");
+    if (added.length) compromisesList.push("Added to the final basket: " + added.join(", ") + ".");
     if (input.budgetMode === "cheapest") {
       compromisesList.push("Prioritized Dhaka market staples with highest nutrient density per Taka spent.");
     }

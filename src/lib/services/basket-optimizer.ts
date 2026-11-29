@@ -24,6 +24,8 @@ export interface OptimizerConstraints {
   pool: FoodItemDefinition[];
   /** Food-id groups a sensible basket should cover when the pool allows it. */
   coreGroups: Set<string>[];
+  minimizeCost?: boolean;
+  preferredIds?: Set<string>;
 }
 
 export interface BasketScore {
@@ -40,6 +42,8 @@ export interface BasketScore {
   missingCoreGroups: number;
   /** Number of lines too small to be a practical purchase (see isTokenQuantity). */
   tokenLines: number;
+  preferredRemoved?: number;
+  costObjective?: number;
 }
 
 export interface OptimizerMove {
@@ -130,6 +134,7 @@ export function evaluateBasket(
   let protein = 0;
   let cost = 0;
   const presentIds = new Set<string>();
+  const practicalIds = new Set<string>();
 
   for (const line of lines) {
     const part = contributionOf(line, cache);
@@ -137,6 +142,7 @@ export function evaluateBasket(
     protein += part.protein;
     cost += part.cost;
     presentIds.add(line.food.id);
+    if (!isTokenQuantity(line.food, line.quantity, c.days)) practicalIds.add(line.food.id);
   }
 
   const dailyCalories = calories / c.days;
@@ -152,14 +158,16 @@ export function evaluateBasket(
     targetViolation:
       Math.max(0, kcalDeviation - c.tolerance) + Math.max(0, proteinDeviation - c.tolerance),
     lockedRemoved: [...originalLockedIds].filter((id) => !presentIds.has(id)).length,
-    missingCoreGroups: c.coreGroups.filter((group) => ![...group].some((id) => presentIds.has(id))).length,
+    missingCoreGroups: c.coreGroups.filter((group) => ![...group].some((id) => practicalIds.has(id))).length,
+    preferredRemoved: [...(c.preferredIds ?? [])].filter(id => !presentIds.has(id)).length,
+    costObjective: c.minimizeCost === false ? 0 : cost,
     tokenLines: lines.filter((l) => isTokenQuantity(l.food, l.quantity, c.days)).length,
   };
 }
 
 /** Lexicographic priority: budget, targets, user picks, variety, practical quantities, then cost. */
 function priorityKey(s: BasketScore): number[] {
-  return [s.budgetOverBdt, s.targetViolation, s.lockedRemoved, s.missingCoreGroups, s.tokenLines, s.totalCostBdt];
+  return [s.budgetOverBdt, s.lockedRemoved, s.missingCoreGroups, s.targetViolation, s.tokenLines, s.preferredRemoved ?? 0, s.costObjective ?? s.totalCostBdt];
 }
 
 export function isBetter(a: BasketScore, b: BasketScore): boolean {
