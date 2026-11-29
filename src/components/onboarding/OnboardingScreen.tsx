@@ -1,5 +1,6 @@
 "use client";
 
+import { AgePicker } from "./AgePicker";
 import React, { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -314,35 +315,7 @@ function StepAge({ profile, updateProfile }: any) {
   const age = profile?.age ?? 25;
   return (
     <StepShell heading={t("on.step2.heading")} question={t("on.step2.question")}>
-      <div className="bg-white rounded-3xl border border-forest/10 p-8 text-center">
-        <div className="text-6xl font-bold text-forest font-heading tabular-nums">
-          {age}
-        </div>
-        <div className="text-sm text-forest/50 mt-1">years</div>
-        <input
-          type="range"
-          min={13}
-          max={90}
-          value={age}
-          onChange={(e) => updateProfile({ age: Number(e.target.value) })}
-          className="w-full mt-6 accent-lime"
-          style={{ accentColor: "#A5D52E" }}
-        />
-        <div className="flex justify-between text-xs text-forest/40 mt-1">
-          <span>13</span>
-          <span>90</span>
-        </div>
-        <div className="mt-4">
-          <Input
-            type="number"
-            value={age}
-            onChange={(e) => updateProfile({ age: Number(e.target.value) })}
-            className="w-24 mx-auto text-center h-11 rounded-xl border-forest/15"
-            min={13}
-            max={90}
-          />
-        </div>
-      </div>
+      <AgePicker value={age} onChange={(age) => updateProfile({ age })} />
     </StepShell>
   );
 }
