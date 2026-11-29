@@ -61,7 +61,7 @@ describe("CLIP fallback: confidence", () => {
 describe("CLIP fallback: user context", () => {
   it("warns when a detected food matches an allergy", () => {
     const r = buildNutritionFromCaption(det(["egg", "rice"]), ctx({ allergies: ["egg"] }));
-    expect(r.insights.some((i) => /Warning: Hard-Boiled.*egg/.test(i))).toBe(true);
+    expect(r.insights.some((i) => /Allergy alert: egg.*Do not eat this meal/.test(i))).toBe(true);
   });
 
   it("warns when a detected food breaks the user's diet", () => {
@@ -75,8 +75,14 @@ describe("CLIP fallback: user context", () => {
   });
 
   it("flags a meal above a third of the daily target for weight loss", () => {
+    const r = buildNutritionFromCaption(det(["pizza", "burger"]), ctx({ profile: profile({ goal: "lose", dailyCalories: 1200 }) }));
+    expect(r.insights.some((i) => /above a third of your 2027 kcal/.test(i))).toBe(true);
+    expect(r.insights.some((i) => /1200 kcal/.test(i))).toBe(false);
+  });
+
+  it("ignores a stale client calorie target when the meal fits the current profile", () => {
     const r = buildNutritionFromCaption(det(["fish", "rice", "egg"]), ctx({ profile: profile({ goal: "lose", dailyCalories: 1200 }) }));
-    expect(r.insights.some((i) => /above a third of your 1200 kcal/.test(i))).toBe(true);
+    expect(r.insights.some((i) => /above a third/.test(i))).toBe(false);
   });
 
   it("flags low protein for a muscle-gain goal", () => {

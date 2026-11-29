@@ -1,10 +1,10 @@
 import { BANGLADESH_FOOD_CATALOG, type FoodItemDefinition } from "./bangladesh-food-db";
 import preparedLabels from "./scanner-labels.json";
+import { canonicalizeFoodText, normalizeLocalizedText } from "@/lib/localized-food";
 
 /** Lowercases, strips punctuation (Bengali letters are kept) and collapses whitespace. */
 export function normalizeTerm(raw: string): string {
-  return raw
-    .toLowerCase()
+  return normalizeLocalizedText(raw)
     .replace(/[^\p{L}\p{M}]+/gu, " ")
     .trim()
     .replace(/\s+/g, " ");
@@ -27,7 +27,7 @@ export function singularize(word: string): string {
 
 /** Normalizes a phrase to singular tokens, so table keys and input compare on the same form. */
 function canonical(raw: string): string {
-  return normalizeTerm(raw)
+  return normalizeTerm(canonicalizeFoodText(raw))
     .split(" ")
     .filter(Boolean)
     .map(singularize)
@@ -172,6 +172,15 @@ const CATALOG_BY_ID: ReadonlyMap<string, FoodItemDefinition> = new Map(
   BANGLADESH_FOOD_CATALOG.map((f) => [f.id, f])
 );
 
+// Display names are used when a scanned market basket is handed to grocery planning.
+// Resolve that stable identity before loose words such as "chicken" inside an egg's name.
+const CATALOG_BY_NAME: ReadonlyMap<string, FoodItemDefinition> = new Map(
+  BANGLADESH_FOOD_CATALOG.flatMap((food) => [
+    [canonical(food.genericName), food] as const,
+    [canonical(food.genericNameBn), food] as const,
+  ])
+);
+
 export interface IngredientMatch {
   raw: string;
   food: FoodItemDefinition | null;
@@ -189,14 +198,29 @@ export type IngredientResolution =
  * shrimp. Returns why the item could not be matched when it fails.
  */
 export function resolveIngredient(raw: string): IngredientResolution {
-  const tokens = canonical(raw).split(" ").filter(Boolean);
-  for (let len = Math.min(3, tokens.length); len >= 1; len--) {
-    for (let i = 0; i + len <= tokens.length; i++) {
-      const id = ALIASES.get(tokens.slice(i, i + len).join(" "));
-      const food = id ? CATALOG_BY_ID.get(id) : undefined;
-      if (food) return { food };
-    }
+  const normalized = canonical(raw);
+  const exactFood = CATALOG_BY_NAME.get(normalized);
+  if (exactFood) return { food: exactFood };
+
+  // A plant drink has no equivalent in this catalogue; never turn it into cow milk
+  // merely because its English, Bangla or Banglish label contains the word milk.
+  if (/(?:^| )(?:soy|soya|almond|oat|coconut|rice|plant|plant based) milk(?: |$)/.test(normalized)) {
+    return { food: null, reason: "not_in_catalog" };
   }
+
+  const tokens = normalized.split(" ").filter(Boolean);
+  const matches = new Map<string, FoodItemDefinition>();
+  for (let offset = 0; offset < tokens.length;) {
+    let matchedLength = 0;
+    for (let len = Math.min(3, tokens.length - offset); len >= 1; len--) {
+      const id = ALIASES.get(tokens.slice(offset, offset + len).join(" "));
+      const food = id ? CATALOG_BY_ID.get(id) : undefined;
+      if (food) { matches.set(food.id, food); matchedLength = len; break; }
+    }
+    offset += matchedLength || 1;
+  }
+  // One entry naming several different foods is not one established food identity.
+  if (matches.size === 1) return { food: [...matches.values()][0] };
   const isPrepared = tokens.some((t) => PREPARED_TERMS.has(t));
   return { food: null, reason: isPrepared ? "prepared_dish" : "not_in_catalog" };
 }

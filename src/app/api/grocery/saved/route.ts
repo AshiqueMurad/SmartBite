@@ -1,8 +1,43 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth/require-user";
+import { prepareSavedGroceryPayload, readSavedGroceryPayload, savedGroceryTotal } from "@/lib/saved-grocery-payload";
+import { reviewShoppingItems, SavedShoppingPlanError } from "@/lib/shopping-plan";
+import { calculateBasketNutrition } from "@/lib/services/nutrition-calc";
+import { BANGLADESH_FOOD_CATALOG } from "@/lib/services/bangladesh-food-db";
+import type { CleanGroceryItem } from "@/lib/services/pricing-engine";
+import { z } from "zod";
 
 export const runtime = "nodejs";
+
+const saveRequestSchema = z.object({
+  title: z.string().trim().max(200).optional(),
+  durationDays: z.number().int().min(1).max(60).default(7),
+  budgetMode: z.enum(["max", "cheapest", "none"]).default("max"),
+  // Null/omitted is retained for old capped lists whose original limit is unknown.
+  budgetLimit: z.number().finite().positive().max(1_000_000_000).nullable().optional(),
+  healthGoal: z.string().trim().max(2000).default(""),
+  items: z.array(z.unknown()).max(500).default([]),
+  guidelineSupport: z.unknown().optional(),
+  seasonality: z.unknown().optional(),
+});
+
+function normalizeSavedItems(items: unknown[]): CleanGroceryItem[] {
+  const catalog = new Map(BANGLADESH_FOOD_CATALOG.map(food => [food.id, food]));
+  return reviewShoppingItems(items.map((value, index) => {
+    const item = value && typeof value === "object" ? value as Record<string, unknown> : {};
+    const food = typeof item.foodId === "string" ? catalog.get(item.foodId) : undefined;
+    // Older clients may lack display fields. Identity, quantity and a usable price are
+    // still required; never infer a unit price from a possibly fractional line total.
+    return {
+      ...item,
+      id: item.id ?? `saved-${index}-${food?.id ?? "unknown"}`,
+      unit: item.unit ?? food?.standardUnit,
+      purchased: typeof item.purchased === "boolean" ? item.purchased : false,
+      isPriceEditable: typeof item.isPriceEditable === "boolean" ? item.isPriceEditable : true,
+    } as CleanGroceryItem;
+  }));
+}
 
 export async function GET(req: NextRequest) {
   const auth = await requireUser(req);
@@ -15,7 +50,7 @@ export async function GET(req: NextRequest) {
     });
     return NextResponse.json({
       success: true,
-      lists: lists.map((l) => ({ ...l, items: JSON.parse(l.rawItemsJson || "[]") })),
+      lists: lists.map((l) => ({ ...l, ...readSavedGroceryPayload(l.rawItemsJson) })),
     });
   } catch (err) {
     console.error("[api/grocery/saved GET] error:", err);
@@ -27,47 +62,59 @@ export async function POST(req: NextRequest) {
   const auth = await requireUser(req);
   if ("error" in auth) return auth.error;
 
-  try {
-    const body = await req.json();
-    const {
-      title,
-      durationDays = 7,
-      budgetMode = "max",
-      budgetLimit,
-      actualCost = 0,
-      healthGoal = "",
-      compromisesMade = "",
-      suggestedBudget,
-      dailyCalories = 0,
-      dailyProtein = 0,
-      dailyCarbs = 0,
-      dailyFat = 0,
-      items = [],
-    } = body;
+  let body: unknown;
+  try { body = await req.json(); } catch {
+    return NextResponse.json({ success: false, error: "Provide a valid grocery plan." }, { status: 400 });
+  }
+  const parsed = saveRequestSchema.safeParse(body);
+  if (!parsed.success) return NextResponse.json({ success: false, error: "Provide a duration of 1–60 whole days, a valid budget mode and a positive budget limit when known." }, { status: 400 });
 
-    const listTitle = title || `Grocery Plan (${durationDays} Days - ৳${actualCost})`;
+  try {
+    const { title, durationDays, budgetMode, budgetLimit, healthGoal, guidelineSupport, seasonality } = parsed.data;
+    const prepared = prepareSavedGroceryPayload(parsed.data.items, guidelineSupport, { seasonality });
+    if (!prepared.success) {
+      return NextResponse.json({ success: false, error: prepared.error }, { status: 400 });
+    }
+    // Price snapshots are authoritative for current-format clients. Rebuild their purchase
+    // first so stale client totals cannot masquerade as a manual price/source change.
+    const reviewedItems = normalizeSavedItems(prepared.payload.items);
+    const payload = { ...prepared.payload, items: reviewedItems };
+    const purchaseTotal = savedGroceryTotal(payload.items);
+    if (purchaseTotal === null) {
+      return NextResponse.json({ success: false, error: "Valid grocery line totals are required." }, { status: 400 });
+    }
+    const nutrition = calculateBasketNutrition(reviewedItems, durationDays);
+    if (Object.values(nutrition).some(value => typeof value === "number" && !Number.isFinite(value))) {
+      return NextResponse.json({ success: false, error: "The grocery quantities cannot be reviewed." }, { status: 400 });
+    }
+
+    const listTitle = title || `Grocery Plan (${durationDays} Days - ৳${purchaseTotal})`;
 
     const saved = await db.savedGroceryList.create({
       data: {
         userId: auth.userId,
         title: listTitle,
-        durationDays: Number(durationDays),
+        durationDays,
         budgetMode,
-        budgetLimit: budgetLimit ? Number(budgetLimit) : null,
-        actualCost: Number(actualCost),
+        budgetLimit: budgetMode === "max" ? budgetLimit ?? null : null,
+        actualCost: purchaseTotal,
         healthGoal,
-        compromisesMade: compromisesMade || null,
-        suggestedBudget: suggestedBudget ? Number(suggestedBudget) : null,
-        dailyCalories: Number(dailyCalories),
-        dailyProtein: Number(dailyProtein),
-        dailyCarbs: Number(dailyCarbs),
-        dailyFat: Number(dailyFat),
-        rawItemsJson: JSON.stringify(items),
+        compromisesMade: null,
+        suggestedBudget: null,
+        dailyCalories: nutrition.dailyCalories,
+        dailyProtein: nutrition.dailyProtein,
+        dailyCarbs: nutrition.dailyCarbs,
+        dailyFat: nutrition.dailyFat,
+        rawItemsJson: JSON.stringify(payload),
       },
     });
 
-    return NextResponse.json({ success: true, list: { ...saved, items } });
+    return NextResponse.json({
+      success: true,
+      list: { ...saved, items: payload.items, ...(payload.guidelineSupport ? { guidelineSupport: payload.guidelineSupport } : {}), ...(payload.seasonality ? { seasonality: payload.seasonality } : {}) },
+    });
   } catch (err) {
+    if (err instanceof SavedShoppingPlanError) return NextResponse.json({ success: false, error: err.message }, { status: 400 });
     console.error("[api/grocery/saved POST] error:", err);
     return NextResponse.json({ success: false, error: "Failed to save grocery list" }, { status: 500 });
   }

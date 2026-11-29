@@ -1,12 +1,16 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { installPlannerGeminiFixture } from "./fixtures/planner-gemini";
 import { readFileSync } from "node:fs";
 import { resolveIngredient, SCANNER_FOOD_LABELS, aliasTargetIds, singularize } from "../src/lib/services/ingredient-matcher";
 import { BANGLADESH_FOOD_CATALOG } from "../src/lib/services/bangladesh-food-db";
 import { aiGroceryPlannerService, type GroceryPlannerInput } from "../src/lib/services/ai-grocery";
 
+beforeEach(() => { installPlannerGeminiFixture(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+
 const CATALOG_IDS = new Set(BANGLADESH_FOOD_CATALOG.map((f) => f.id));
 const base = (over: Partial<GroceryPlannerInput> = {}): GroceryPlannerInput => ({
-  userContext: { age: 26, gender: "male", height: 172, currentWeight: 68, activityLevel: "moderate" },
+  userContext: { age: 26, gender: "male", height: 172, currentWeight: 68, goalWeight: 65, activityLevel: "moderate", goal: "lose" },
   healthGoal: "weight loss",
   durationDays: 7,
   budgetMode: "none",

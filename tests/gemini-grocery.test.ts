@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { aiGroceryPlannerService, type GroceryPlannerInput } from "../src/lib/services/ai-grocery";
-const input: GroceryPlannerInput = { userContext:{age:30,gender:"female",height:160,currentWeight:60,activityLevel:"moderate"},healthGoal:"weight loss",durationDays:3,budgetMode:"max",budgetLimitBdt:200,foodInspirations:["rice"],preferences:{allergies:["egg"],intolerances:[],dietaryRestrictions:["vegan"],dislikedFoods:[]} };
+const input: GroceryPlannerInput = { userContext:{age:30,gender:"female",height:160,currentWeight:60,goalWeight:55,activityLevel:"moderate",goal:"lose"},healthGoal:"weight loss",durationDays:3,budgetMode:"max",budgetLimitBdt:200,foodInspirations:["rice"],preferences:{allergies:["egg"],intolerances:[],dietaryRestrictions:["vegan"],dislikedFoods:[]} };
 afterEach(()=>{vi.unstubAllGlobals();vi.unstubAllEnvs();});
 describe("Gemini grocery planning",()=>{
  it("passes real inputs and filtered catalog; enforces the total budget",async()=>{

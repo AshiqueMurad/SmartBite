@@ -16,6 +16,24 @@ describe("account sync and sign-out",()=>{
   expect(useAppStore.getState().foodDiary).toEqual(saved.foodDiary);
   expect(fetcher).toHaveBeenCalledTimes(1);
  });
+ it("syncs and reloads null nutrients separately from genuine zero", async () => {
+  const unknown = { ...SAMPLE_FOOD_DIARY[0], id: "unknown", loggedOn: "2026-11-28", fiber: null, sugar: null,
+   ingredients: [{ name: "Unresolved", nameBn: "", quantity: "estimated", calories: null }] };
+  const zero = { ...SAMPLE_FOOD_DIARY[1], id: "zero", loggedOn: "2026-11-28", fiber: 0, sugar: 0,
+   ingredients: [{ name: "Water", nameBn: "", quantity: "1 glass", calories: 0 }] };
+  let serverData = emptyAccountData();
+  vi.stubGlobal("fetch", vi.fn(async (_url: unknown, init?: RequestInit) => {
+   if (init?.method === "PUT") serverData = JSON.parse(String(init.body)).data;
+   return response(serverData);
+  }));
+  useAppStore.setState({ syncReady: true, syncBase: emptyAccountData(), foodDiary: [unknown, zero] });
+  await syncAccountData();
+  expect(serverData.foodDiary).toEqual([unknown, zero]);
+  useAppStore.setState({ foodDiary: [], syncReady: false, syncBase: null });
+  await loadAccountData();
+  expect(useAppStore.getState().foodDiary).toEqual([unknown, zero]);
+  expect(useAppStore.getState().syncBase?.foodDiary).toEqual([unknown, zero]);
+ });
  it("uploads existing browser data on first migration",async()=>{
   const food={...SAMPLE_FOOD_DIARY[0],loggedOn:"2026-11-28"};
   useAppStore.setState({foodDiary:[food]});

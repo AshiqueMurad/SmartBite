@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   ShoppingBasket,
@@ -35,36 +35,50 @@ import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import type { CleanGroceryItem } from "@/lib/services/pricing-engine";
-import { evaluateTargetsUnmet, type GroceryPlanResult } from "@/lib/services/ai-grocery";
-import { calculateBasketNutrition } from "@/lib/services/nutrition-calc";
+import type { GroceryPlanResult } from "@/lib/services/ai-grocery";
+import { recalculateShoppingPlan, restoreSavedShoppingPlan, type SavedShoppingPlan } from "@/lib/shopping-plan";
+import { GuidelineSupportPanel } from "./GuidelineSupportPanel";
+import { ShoppingPlanWarnings } from "./ShoppingPlanWarnings";
+import { NutritionProvenancePanel } from "./NutritionProvenancePanel";
+import { PriceDetails } from "./PriceDetails";
+import { InventoryCoverage } from "./InventoryCoverage";
+import { PreferenceStatus } from "./PreferenceStatus";
+import { useFoodPreferences } from "@/hooks/use-food-preferences";
+import { preferencesReadyForPlanning } from "@/lib/food-preferences-client";
+import type { FoodPreferences } from "@/lib/food-preferences";
+import { getUnsupportedNutritionCapabilities } from "@/lib/services/nutrition-capabilities";
+import {
+  applyShoppingMealHandoff,
+  buildShoppingRequestContext,
+  resolveShoppingFocus,
+  type ShoppingDraft,
+} from "@/lib/shopping-goal";
 
 type ActiveTab = "planner" | "review" | "history";
 
-interface SavedListSummary {
-  id: string;
-  title: string;
-  durationDays: number;
-  budgetMode: string;
-  actualCost: number;
-  healthGoal?: string;
-  compromisesMade?: string;
-  dailyCalories: number;
-  dailyProtein: number;
-  dailyCarbs: number;
-  dailyFat: number;
-  createdAt: string;
-  items: CleanGroceryItem[];
+type SavedListSummary = SavedShoppingPlan;
+
+/** Use the same calendar zone as the report's season/month calculation. */
+export function formatSeasonalEvaluationDate(value: string, lang: "en" | "bn"): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return lang === "bn" ? "তারিখ অজানা" : "Date unavailable";
+  return new Intl.DateTimeFormat(lang === "bn" ? "bn-BD" : "en-GB", {
+    timeZone: "Asia/Dhaka", year: "numeric", month: "short", day: "numeric",
+  }).format(date);
 }
 
 export function ShoppingScreen() {
+  const userId = useAppStore((s) => s.user?.id ?? null);
+  return <ShoppingWorkspace key={userId ?? "signed-out"} />;
+}
+
+function ShoppingWorkspace() {
   const { t, lang } = useI18n();
   const setView = useAppStore((s) => s.setView);
   const user = useAppStore((s) => s.user);
   const profile = useAppStore((s) => s.onboardingProfile);
   const targets = useAppStore((s) => s.targets);
   const stagedVisionItems = useAppStore((s) => s.stagedVisionItems);
-  // Items handed over from a camera scan. Copied here so the store can be cleared while they still feed the plan.
-  const [visionItems, setVisionItems] = useState<string[]>([]);
   const stagedDietaryPivot = useAppStore((s) => s.stagedDietaryPivot);
   const clearStagedVision = useAppStore((s) => s.clearStagedVision);
   const { toast } = useToast();
@@ -72,25 +86,78 @@ export function ShoppingScreen() {
   const [tab, setTab] = useState<ActiveTab>("planner");
 
   // Form Inputs
-  const [healthGoal, setHealthGoal] = useState(
-    "High-protein muscle recovery and balanced energy on a budget, avoiding refined sugar."
-  );
+  const [shoppingDraft, setShoppingDraft] = useState<ShoppingDraft>(() => applyShoppingMealHandoff({
+    focus: null,
+    foodInspirations: [],
+    market: null,
+  }, stagedVisionItems ?? [], stagedDietaryPivot?.localizedMarketPivot ?? null));
+  const [previousHandoff, setPreviousHandoff] = useState({ items: stagedVisionItems, pivot: stagedDietaryPivot });
+  // Adjust the local draft before rendering children when a new handoff arrives.
+  // Clearing the external staging state must not erase the accepted ingredients.
+  if (previousHandoff.items !== stagedVisionItems || previousHandoff.pivot !== stagedDietaryPivot) {
+    setPreviousHandoff({ items: stagedVisionItems, pivot: stagedDietaryPivot });
+    if (stagedVisionItems?.length) {
+      setShoppingDraft((current) => applyShoppingMealHandoff(current, stagedVisionItems, stagedDietaryPivot?.localizedMarketPivot ?? null));
+    }
+  }
+  const visionItems = shoppingDraft.foodInspirations;
+  const visionMarket = shoppingDraft.market;
+  const healthGoal = resolveShoppingFocus(shoppingDraft.focus, user?.id ?? null, profile?.goal ?? null);
+  const setHealthGoal = (text: string) => setShoppingDraft((current) => ({
+    ...current,
+    focus: { userId: user?.id ?? null, profileGoal: profile?.goal ?? null, text },
+  }));
   const [durationDays, setDurationDays] = useState(7);
   const [customDays, setCustomDays] = useState("");
-  const [budgetMode, setBudgetMode] = useState<"max" | "cheapest" | "none">("max");
+  const [chosenBudgetMode, setBudgetMode] = useState<FoodPreferences["defaultBudgetMode"] | null>(null);
   const [budgetLimitBdt, setBudgetLimitBdt] = useState<number | string>(2200);
 
   // Preferences & Health Settings
   const [showPreferencesModal, setShowPreferencesModal] = useState(false);
-  const [allergies, setAllergies] = useState<string[]>([]);
-  const [intolerances, setIntolerances] = useState<string[]>([]);
-  const [dietaryRestrictions, setDietaryRestrictions] = useState<string[]>(["halal"]);
-  const [dislikedFoods, setDislikedFoods] = useState<string[]>([]);
+  const { client: preferencesClient, state: preferencesState } = useFoodPreferences(user?.id ?? null);
+  const budgetMode = chosenBudgetMode ?? preferencesState.saved?.defaultBudgetMode ?? "max";
+  const allergies = preferencesState.draft?.allergies ?? [];
+  const intolerances = preferencesState.draft?.intolerances ?? [];
+  const dietaryRestrictions = preferencesState.draft?.dietaryRestrictions ?? [];
+  const dislikedFoods = preferencesState.draft?.dislikedFoods ?? [];
+  const updatePreferenceList = (field: "allergies" | "intolerances" | "dietaryRestrictions" | "dislikedFoods", update: (items: string[]) => string[]) =>
+    preferencesClient.updateDraft((current: FoodPreferences) => ({ ...current, [field]: update(current[field]) }));
+  const setAllergies = (update: (items: string[]) => string[]) => updatePreferenceList("allergies", update);
+  const setIntolerances = (update: (items: string[]) => string[]) => updatePreferenceList("intolerances", update);
+  const setDietaryRestrictions = (update: (items: string[]) => string[]) => updatePreferenceList("dietaryRestrictions", update);
+  const setDislikedFoods = (update: (items: string[]) => string[]) => updatePreferenceList("dislikedFoods", update);
+  const preferencesReady = preferencesReadyForPlanning(preferencesState);
+  const unsupportedCapabilities = getUnsupportedNutritionCapabilities({
+    preferences: preferencesState.draft ?? undefined,
+    healthGoal,
+  });
   const [newDislikeText, setNewDislikeText] = useState("");
 
   // Plan generation state
   const [generating, setGenerating] = useState(false);
-  const [planResult, setPlanResult] = useState<GroceryPlanResult | null>(null);
+  const generationRequest = React.useRef<AbortController | null>(null);
+  const historyRequest = React.useRef<AbortController | null>(null);
+  useEffect(() => () => {
+    generationRequest.current?.abort();
+    historyRequest.current?.abort();
+  }, [preferencesClient]);
+  const [planDraft, setPlanResult] = useState<GroceryPlanResult | null>(null);
+  const reviewDurationDays = customDays.trim() ? Number(customDays) : durationDays;
+  const reviewBudgetLimit = budgetMode === "max" && String(budgetLimitBdt).trim() ? Number(budgetLimitBdt) : undefined;
+  const planReview = React.useMemo(() => {
+    if (!planDraft) return { plan: null, error: null };
+    try {
+      return { plan: recalculateShoppingPlan(planDraft, planDraft.items, {
+        profile,
+        preferences: preferencesState.saved ?? undefined,
+        durationDays: reviewDurationDays,
+        budget: { budgetMode, budgetLimitBdt: reviewBudgetLimit },
+      }), error: null };
+    } catch (error) {
+      return { plan: null, error };
+    }
+  }, [planDraft, profile, preferencesState.saved, reviewDurationDays, budgetMode, reviewBudgetLimit]);
+  const planResult = planReview.plan;
   const [expandedExplanationId, setExpandedExplanationId] = useState<string | null>(null);
 
   // Saved lists
@@ -98,106 +165,118 @@ export function ShoppingScreen() {
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [savingList, setSavingList] = useState(false);
 
-  // Quick Goal Presets
+  // Food/coaching focus presets. Nutrition targets always come from the structured profile.
   const QUICK_GOALS = [
-    { id: "g1", label: t("aishop.goal.quick1"), text: "Weight loss and prolonged satiety with high dietary fiber, lean protein, and reduced simple sugars." },
-    { id: "g2", label: t("aishop.goal.quick2"), text: "High-protein lean muscle gain on a smart budget, prioritizing eggs, chicken, and dal." },
-    { id: "g3", label: t("aishop.goal.quick3"), text: "Diabetic-friendly, low-glycemic blood sugar management with red rice, lentils, and bitter gourd/lau." },
-    { id: "g4", label: t("aishop.goal.quick4"), text: "Cost-effective nutritious college student groceries with eggs, tilapia, and seasonal greens." },
-    { id: "g5", label: t("aishop.goal.quick5"), text: "Heart-healthy and low-sodium basket with omega-3 freshwater fish, garlic, and fresh vegetables." },
+    { id: "g1", label: lang === "bn" ? "আঁশসমৃদ্ধ ও পেট ভরা খাবার" : "Filling, high-fiber foods", text: "Prioritize filling foods with dietary fiber, lean protein, and reduced simple sugars within my profile targets." },
+    { id: "g2", label: lang === "bn" ? "প্রোটিনসমৃদ্ধ খাবার" : "Protein-rich foods", text: "Prioritize affordable protein-rich foods permitted by my saved food preferences, within my profile targets." },
+    { id: "g4", label: t("aishop.goal.quick4"), text: "Choose cost-effective, varied student groceries from foods permitted by my saved preferences." },
   ];
 
-  // Fetch preferences on mount
-  useEffect(() => {
-    async function loadPreferences() {
-      try {
-        const res = await fetch(`/api/grocery/preferences`);
-        if (res.ok) {
-          const data = await res.json();
-          if (data.preferences) {
-            setAllergies(data.preferences.allergies || []);
-            setIntolerances(data.preferences.intolerances || []);
-            setDietaryRestrictions(data.preferences.dietaryRestrictions || ["halal"]);
-            setDislikedFoods(data.preferences.dislikedFoods || []);
-          }
-        }
-      } catch {
-        // silent failover
-      }
+  const handleSavePreferences = async (closeModal = false) => {
+    const previousPreferences = JSON.stringify(preferencesClient.getSnapshot().saved);
+    const saved = await preferencesClient.save();
+    if (!saved || useAppStore.getState().user?.id !== preferencesClient.userId) return;
+    if (previousPreferences !== JSON.stringify(preferencesClient.getSnapshot().saved)) {
+      setPlanResult(null);
+      setShoppingDraft((current) => applyShoppingMealHandoff(current, [], null));
+      clearStagedVision();
+      setTab("planner");
     }
-    loadPreferences();
-  }, [user?.id]);
+    if (closeModal) setShowPreferencesModal(false);
+    toast({ title: lang === "bn" ? "খাদ্য পছন্দ সংরক্ষিত হয়েছে" : "Food preferences saved" });
+  };
 
   // Synchronize Vision-to-Market staged items
   useEffect(() => {
-    if (stagedVisionItems && stagedVisionItems.length > 0) {
-      setVisionItems(stagedVisionItems);
-      if (stagedDietaryPivot?.localizedMarketPivot?.description) {
-        setHealthGoal(`Dietary Pivot: ${stagedDietaryPivot.localizedMarketPivot.description}`);
-      }
+    if (stagedVisionItems?.length && useAppStore.getState().stagedVisionItems === stagedVisionItems) {
       clearStagedVision();
       toast({
-        title: "Vision-to-Market Transferred!",
-        description: "Your dietary pivot was added to the health goal. Ready to generate a localized Dhaka basket.",
+        title: lang === "bn" ? "ছবির খাবারগুলো যোগ হয়েছে" : "Photo ingredients added",
+        description: lang === "bn"
+          ? "আপনার প্রোফাইলের পুষ্টির লক্ষ্য অনুযায়ী এই খাবারগুলো দিয়ে বাজার তালিকা তৈরি হবে।"
+          : "These ingredients will be planned using the nutrition targets in your profile.",
       });
     }
-  }, [stagedVisionItems, stagedDietaryPivot, toast, clearStagedVision]);
+  }, [stagedVisionItems, stagedDietaryPivot, toast, clearStagedVision, lang]);
 
-  // Fetch saved lists when switching to history tab
-  useEffect(() => {
-    if (tab === "history") {
-      fetchSavedLists();
-    }
-  }, [tab]);
+  const clearMealInspiration = () => {
+    setShoppingDraft((current) => applyShoppingMealHandoff(current, [], null));
+    clearStagedVision();
+  };
 
   const fetchSavedLists = async () => {
+    const request = new AbortController();
+    historyRequest.current?.abort();
+    historyRequest.current = request;
     setLoadingHistory(true);
     try {
-      const res = await fetch(`/api/grocery/saved`);
-      if (res.ok) {
-        const data = await res.json();
-        setSavedLists(data.lists || []);
-      }
+      const res = await fetch("/api/grocery/saved", { signal: request.signal });
+      const data = await res.json();
+      if (request.signal.aborted || useAppStore.getState().user?.id !== preferencesClient.userId) return;
+      if (!res.ok || !data.success || !Array.isArray(data.lists)) throw new Error("Failed to load saved lists");
+      setSavedLists(data.lists);
     } catch {
+      if (request.signal.aborted || useAppStore.getState().user?.id !== preferencesClient.userId) return;
       toast({ title: "Failed to load saved lists", variant: "destructive" });
     } finally {
-      setLoadingHistory(false);
+      if (historyRequest.current === request) {
+        historyRequest.current = null;
+        setLoadingHistory(false);
+      }
     }
   };
 
   // Generate Grocery Plan
   const handleGenerate = async () => {
+    if (!preferencesReadyForPlanning(preferencesClient.getSnapshot())) {
+      toast({
+        title: lang === "bn" ? "খাদ্য পছন্দ প্রস্তুত নয়" : "Food preferences are not ready",
+        description: lang === "bn" ? "সংরক্ষিত পছন্দ লোড ও পরিবর্তন সংরক্ষণ করার পর পরিকল্পনা তৈরি করুন।" : "Load your saved preferences and save any changes before generating a plan.",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (unsupportedCapabilities.length) {
+      toast({ title: lang === "bn" ? "এই পরিকল্পনা এখন সমর্থিত নয়" : "This planning requirement is unavailable", description: unsupportedCapabilities.map((item) => lang === "bn" ? item.reasonBn : item.reason).join(" "), variant: "destructive" });
+      return;
+    }
+    if (!profile) {
+      toast({
+        title: lang === "bn" ? "প্রোফাইল সম্পূর্ণ করুন" : "Complete your profile",
+        description: lang === "bn"
+          ? "বাজার তালিকা তৈরির আগে সেটিংসে আপনার ব্যক্তিগত লক্ষ্য যোগ করুন।"
+          : "Add your personal goal in Settings before generating a grocery plan.",
+        variant: "destructive",
+      });
+      return;
+    }
+    const request = new AbortController();
+    generationRequest.current?.abort();
+    generationRequest.current = request;
+    const preferenceSnapshot = JSON.stringify(preferencesClient.getSnapshot().saved);
+    const requestTimeout = setTimeout(() => request.abort(), 120000);
     setGenerating(true);
-    const finalDays = customDays && Number(customDays) > 0 ? Number(customDays) : durationDays;
-    const limit = budgetMode === "max" ? Number(budgetLimitBdt) || undefined : undefined;
+    const finalDays = reviewDurationDays;
+    const limit = reviewBudgetLimit;
 
     try {
       const res = await fetch("/api/grocery/generate", {
         method: "POST",
+        signal: request.signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          userContext: {
-            age: profile?.age,
-            gender: profile?.gender,
-            height: profile?.height,
-            currentWeight: profile?.currentWeight,
-            activityLevel: profile?.activityLevel,
-          },
-          healthGoal,
+          ...buildShoppingRequestContext(profile, user?.id ?? null, shoppingDraft),
           durationDays: finalDays,
           budgetMode,
           budgetLimitBdt: limit,
-          foodInspirations: visionItems,
-          preferences: {
-            allergies,
-            intolerances,
-            dietaryRestrictions,
-            dislikedFoods,
-          },
         }),
       });
 
       const data = await res.json();
+      if (request.signal.aborted || useAppStore.getState().user?.id !== preferencesClient.userId) return;
+      if (!preferencesReadyForPlanning(preferencesClient.getSnapshot()) || JSON.stringify(preferencesClient.getSnapshot().saved) !== preferenceSnapshot) {
+        throw new Error("Food preferences changed while this plan was being created. Generate a new plan using your saved preferences.");
+      }
       if (!res.ok || !data.success) {
         throw new Error(data.error || "Failed to generate plan");
       }
@@ -209,160 +288,116 @@ export function ShoppingScreen() {
         description: `${data.data.items.length} items optimized for BDT ৳${data.data.budgetAnalysis.totalActualCostBdt}.`,
       });
     } catch (err) {
+      if (useAppStore.getState().user?.id !== preferencesClient.userId) return;
       toast({
         title: "Generation error",
-        description: err instanceof Error ? err.message : "Something went wrong",
+        description: request.signal.aborted ? "The plan request was cancelled or timed out. Please retry." : err instanceof Error ? err.message : "Something went wrong",
         variant: "destructive",
       });
     } finally {
-      setGenerating(false);
+      clearTimeout(requestTimeout);
+      if (generationRequest.current === request) {
+        generationRequest.current = null;
+        setGenerating(false);
+      }
     }
   };
 
-  // Live item modifications inside review table
+  const reportPlanError = (error: unknown) => {
+    const message = lang === "bn" && error instanceof Error && "messageBn" in error && typeof error.messageBn === "string"
+      ? error.messageBn
+      : error instanceof Error ? error.message : "This plan could not be checked. Generate a new plan.";
+    toast({ title: lang === "bn" ? "পরিকল্পনা আবার যাচাই করুন" : "Plan review required", description: message, variant: "destructive" });
+  };
+
+  // Every edit rechecks nutrition, budget and guideline results from the actual items.
+  const applyEditedItems = (items: CleanGroceryItem[]) => {
+    if (!planResult) return;
+    try {
+      setPlanResult(recalculateShoppingPlan(planResult, items, {
+        profile: useAppStore.getState().onboardingProfile,
+        preferences: preferencesClient.getSnapshot().saved ?? undefined,
+      }));
+    } catch (error) {
+      reportPlanError(error);
+    }
+  };
+
   const updateItemQuantity = (itemId: string, newQty: number) => {
     if (!planResult) return;
-    const clampedQty = Math.max(0.1, Math.round(newQty * 10) / 10);
-    const updatedItems = planResult.items.map((it) => {
-      if (it.id === itemId) {
-        const itemTotal = Math.round(clampedQty * it.unitPrice);
-        return { ...it, quantity: clampedQty, itemTotal };
-      }
-      return it;
-    });
-
-    const newNutrition = calculateBasketNutrition(
-      updatedItems.map((i) => ({ foodId: i.foodId, quantity: i.quantity })),
-      planResult.nutrition.durationDays
-    );
-
-    const newTotalCost = updatedItems.reduce((acc, it) => acc + it.itemTotal, 0);
-
-    setPlanResult({
-      ...planResult,
-      items: updatedItems,
-      nutrition: newNutrition,
-      budgetAnalysis: {
-        ...planResult.budgetAnalysis,
-        totalActualCostBdt: newTotalCost,
-        remainingBudgetBdt:
-          planResult.budgetAnalysis.budgetLimitBdt
-            ? Math.max(0, planResult.budgetAnalysis.budgetLimitBdt - newTotalCost)
-            : undefined,
-        isBudgetExceeded:
-          Boolean(planResult.budgetAnalysis.budgetLimitBdt) &&
-          newTotalCost > (planResult.budgetAnalysis.budgetLimitBdt || 0),
-      },
-      targetsUnmet: evaluateTargetsUnmet({
-        dailyCalories: newNutrition.dailyCalories,
-        dailyProtein: newNutrition.dailyProtein,
-        totalCostBdt: newTotalCost,
-        targetCalories: planResult.targetComparison.targetDailyCalories,
-        targetProtein: planResult.targetComparison.targetDailyProtein,
-        budgetLimitBdt:
-          planResult.budgetAnalysis.budgetMode === "max" ? planResult.budgetAnalysis.budgetLimitBdt : undefined,
-      }),
-    });
+    const item = planResult.items.find(entry => entry.id === itemId);
+    const step = item?.unit === "kg" ? 0.1 : item?.unit === "litre" ? 0.25 : 1;
+    const quantity = Math.round(Math.max(step, Math.round(newQty / step) * step) * 1000) / 1000;
+    applyEditedItems(planResult.items.map((item) => item.id === itemId ? { ...item, quantity } : item));
   };
 
   const updateItemPrice = (itemId: string, newPrice: number) => {
     if (!planResult) return;
-    const validPrice = Math.max(0, Math.round(newPrice));
-    const updatedItems = planResult.items.map((it) => {
-      if (it.id === itemId) {
-        const itemTotal = Math.round(it.quantity * validPrice);
-        return { ...it, unitPrice: validPrice, itemTotal, isPriceEditable: false };
-      }
-      return it;
-    });
-
-    const newTotalCost = updatedItems.reduce((acc, it) => acc + it.itemTotal, 0);
-
-    setPlanResult({
-      ...planResult,
-      items: updatedItems,
-      budgetAnalysis: {
-        ...planResult.budgetAnalysis,
-        totalActualCostBdt: newTotalCost,
-        remainingBudgetBdt:
-          planResult.budgetAnalysis.budgetLimitBdt
-            ? Math.max(0, planResult.budgetAnalysis.budgetLimitBdt - newTotalCost)
-            : undefined,
-      },
-      targetsUnmet: evaluateTargetsUnmet({
-        dailyCalories: planResult.nutrition.dailyCalories,
-        dailyProtein: planResult.nutrition.dailyProtein,
-        totalCostBdt: newTotalCost,
-        targetCalories: planResult.targetComparison.targetDailyCalories,
-        targetProtein: planResult.targetComparison.targetDailyProtein,
-        budgetLimitBdt:
-          planResult.budgetAnalysis.budgetMode === "max" ? planResult.budgetAnalysis.budgetLimitBdt : undefined,
-      }),
-    });
+    if (!Number.isFinite(newPrice) || newPrice <= 0) {
+      toast({ title: lang === "bn" ? "সঠিক ধনাত্মক দাম লিখুন" : "Enter a positive price", variant: "destructive" });
+      return;
+    }
+    const unitPrice = Math.round(newPrice * 100) / 100;
+    applyEditedItems(planResult.items.map((item) => item.id === itemId ? { ...item, unitPrice } : item));
   };
 
   const togglePurchased = (itemId: string) => {
     if (!planResult) return;
     setPlanResult({
       ...planResult,
-      items: planResult.items.map((it) =>
-        it.id === itemId ? { ...it, purchased: !it.purchased } : it
-      ),
+      items: planResult.items.map((item) => item.id === itemId ? { ...item, purchased: !item.purchased } : item),
     });
   };
 
   const removeItem = (itemId: string) => {
-    if (!planResult) return;
-    const updatedItems = planResult.items.filter((it) => it.id !== itemId);
-    const newNutrition = calculateBasketNutrition(
-      updatedItems.map((i) => ({ foodId: i.foodId, quantity: i.quantity })),
-      planResult.nutrition.durationDays
-    );
-    const newTotalCost = updatedItems.reduce((acc, it) => acc + it.itemTotal, 0);
-
-    setPlanResult({
-      ...planResult,
-      items: updatedItems,
-      nutrition: newNutrition,
-      budgetAnalysis: {
-        ...planResult.budgetAnalysis,
-        totalActualCostBdt: newTotalCost,
-      },
-    });
+    if (planResult) applyEditedItems(planResult.items.filter((item) => item.id !== itemId));
   };
 
   // Manual Persistence: Save List to History
   const handleSaveList = async () => {
     if (!planResult) return;
+    if (!preferencesReadyForPlanning(preferencesClient.getSnapshot())) {
+      toast({ title: "Load and save your food preferences before saving this plan", variant: "destructive" });
+      return;
+    }
     setSavingList(true);
     try {
+      // Recheck at the persistence boundary too, including a profile change that occurred
+      // after the last render. Stored warnings are never treated as the current review.
+      const reviewed = recalculateShoppingPlan(planResult, planResult.items, {
+        profile: useAppStore.getState().onboardingProfile,
+        preferences: preferencesClient.getSnapshot().saved ?? undefined,
+      });
       const res = await fetch("/api/grocery/saved", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          durationDays: planResult.nutrition.durationDays,
-          budgetMode: planResult.budgetAnalysis.budgetMode,
-          budgetLimit: planResult.budgetAnalysis.budgetLimitBdt,
-          actualCost: planResult.budgetAnalysis.totalActualCostBdt,
+          durationDays: reviewed.nutrition.durationDays,
+          budgetMode: reviewed.budgetAnalysis.budgetMode,
+          budgetLimit: reviewed.budgetAnalysis.budgetLimitBdt,
+          actualCost: reviewed.budgetAnalysis.totalActualCostBdt,
           healthGoal,
-          compromisesMade: planResult.budgetAnalysis.compromisesMade,
-          suggestedBudget: planResult.budgetAnalysis.suggestedRealisticBudgetBdt,
-          dailyCalories: planResult.nutrition.dailyCalories,
-          dailyProtein: planResult.nutrition.dailyProtein,
-          dailyCarbs: planResult.nutrition.dailyCarbs,
-          dailyFat: planResult.nutrition.dailyFat,
-          items: planResult.items,
+          dailyCalories: reviewed.nutrition.dailyCalories,
+          dailyProtein: reviewed.nutrition.dailyProtein,
+          dailyCarbs: reviewed.nutrition.dailyCarbs,
+          dailyFat: reviewed.nutrition.dailyFat,
+          items: reviewed.items,
+          guidelineSupport: reviewed.guidelineSupport,
+          seasonality: reviewed.seasonality,
         }),
       });
 
-      if (!res.ok) throw new Error("Could not save list");
+      const response = await res.json();
+      if (!res.ok || !response.success) throw new Error(response.error || "Could not save list");
+      if (useAppStore.getState().user?.id !== preferencesClient.userId) return;
 
       toast({
         title: lang === "bn" ? "সংরক্ষণ সম্পন্ন!" : "Saved Successfully!",
         description: t("aishop.savedSuccess"),
       });
-    } catch {
-      toast({ title: "Failed to save list", variant: "destructive" });
+    } catch (error) {
+      if (useAppStore.getState().user?.id !== preferencesClient.userId) return;
+      toast({ title: "Failed to save list", description: error instanceof Error ? error.message : "Please retry.", variant: "destructive" });
     } finally {
       setSavingList(false);
     }
@@ -383,38 +418,26 @@ export function ShoppingScreen() {
     }
   };
 
-  // Re-load a saved list into live editor
+  // Historical baskets must be reviewed against today's profile and saved food rules.
   const handleLoadSavedList = (saved: SavedListSummary) => {
-    const nutrition = calculateBasketNutrition(
-      saved.items.map((i) => ({ foodId: i.foodId, quantity: i.quantity })),
-      saved.durationDays
-    );
-    setPlanResult({
-      items: saved.items,
-      nutrition,
-      targetComparison: {
-        targetDailyCalories: targets?.dailyCalories || 2000,
-        targetDailyProtein: targets?.protein || 120,
-        targetDailyCarbs: targets?.carbs || 250,
-        targetDailyFat: targets?.fat || 60,
-      },
-      budgetAnalysis: {
-        budgetMode: (saved.budgetMode as any) || "max",
-        budgetLimitBdt: saved.budgetMode === "max" ? saved.actualCost : undefined,
-        totalActualCostBdt: saved.actualCost,
-        isBudgetExceeded: false,
-        compromisesMade: saved.compromisesMade,
-      },
-      targetsUnmet: null,
-      stockExcluded: [],
-      unmatchedInspirations: [],
-      disclaimer: t("aishop.disclaimer"),
-      disclaimerBn: t("aishop.disclaimer"),
-      generatedAt: saved.createdAt,
-    });
-    setDurationDays(saved.durationDays);
-    if (saved.healthGoal) setHealthGoal(saved.healthGoal);
-    setTab("review");
+    const currentPreferences = preferencesClient.getSnapshot();
+    if (!profile || !currentPreferences.saved || !preferencesReadyForPlanning(currentPreferences)) {
+      toast({ title: lang === "bn" ? "প্রোফাইল ও সংরক্ষিত খাদ্য পছন্দ আগে লোড করুন" : "Load your profile and saved food preferences first", variant: "destructive" });
+      return;
+    }
+    try {
+      const restored = restoreSavedShoppingPlan(saved, profile, currentPreferences.saved, t("aishop.disclaimer"));
+      setPlanResult(restored);
+      setDurationDays(saved.durationDays);
+      setCustomDays("");
+      setBudgetMode(restored.budgetAnalysis.budgetMode);
+      // A missing historical ceiling must not inherit the previous form's default budget.
+      setBudgetLimitBdt(restored.budgetAnalysis.budgetLimitBdt ?? "");
+      if (saved.healthGoal) setHealthGoal(saved.healthGoal);
+      setTab("review");
+    } catch (error) {
+      reportPlanError(error);
+    }
   };
 
   return (
@@ -454,20 +477,20 @@ export function ShoppingScreen() {
                 </button>
                 <button
                   onClick={() => setTab("review")}
-                  disabled={!planResult}
+                  disabled={!planDraft || !preferencesReady}
                   className={cn(
                     "px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all",
                     tab === "review"
                       ? "bg-white text-[#1E4D3B] shadow-sm"
                       : "text-[#5A6E69] hover:text-[#1E4D3B]",
-                    !planResult && "opacity-40 cursor-not-allowed"
+                    (!planDraft || !preferencesReady) && "opacity-40 cursor-not-allowed"
                   )}
                 >
                   <ShoppingBasket className="h-3.5 w-3.5 inline mr-1.5" />
                   {t("aishop.tab.review")}
                 </button>
                 <button
-                  onClick={() => setTab("history")}
+                  onClick={() => { setTab("history"); void fetchSavedLists(); }}
                   className={cn(
                     "px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all",
                     tab === "history"
@@ -488,6 +511,15 @@ export function ShoppingScreen() {
                 {t("aishop.disclaimer")}
               </p>
             </div>
+
+            <PreferenceStatus state={preferencesState} lang={lang} onRetry={() => void preferencesClient.load()} onSave={() => void handleSavePreferences()} />
+
+            {tab === "review" && planReview.error != null && preferencesReady && (
+              <div role="alert" className="rounded-2xl border border-[#E06D53] bg-[#FFF4F1] p-4 text-sm text-[#8A3B2A]">
+                {planReview.error instanceof Error ? (lang === "bn" && "messageBn" in planReview.error ? String(planReview.error.messageBn) : planReview.error.message) : "This plan could not be reviewed."}
+                <button type="button" onClick={() => setTab("planner")} className="block mt-2 font-semibold underline">{lang === "bn" ? "প্রোফাইল, সময়সীমা ও বাজেট আবার দেখুন" : "Review your profile, duration and budget"}</button>
+              </div>
+            )}
 
             {/* Vision-to-Market Active Loop Notification */}
             {visionItems.length > 0 && (
@@ -519,21 +551,34 @@ export function ShoppingScreen() {
                         </span>
                       ))}
                     </div>
-                    {stagedDietaryPivot?.localizedMarketPivot && (
-                      <p className="text-xs text-[#98DF26] pt-1">
-                        💡 Dietary Pivot: {stagedDietaryPivot.localizedMarketPivot.title}
-                        {typeof stagedDietaryPivot.localizedMarketPivot.totalEstCostBdt === "number" &&
-                          ` · Basket ~৳${stagedDietaryPivot.localizedMarketPivot.totalEstCostBdt}`}
-                        {typeof stagedDietaryPivot.localizedMarketPivot.estCostSavingsBdt === "number"
-                          ? ` · Saves ~৳${stagedDietaryPivot.localizedMarketPivot.estCostSavingsBdt} vs restaurant`
-                          : " · No restaurant price to compare"}
+                    {visionMarket && preferencesReady && (
+                      <div className="text-xs text-[#98DF26] pt-1 space-y-1">
+                        <p>
+                          💡 {visionMarket.title}
+                          {visionMarket.priceBasis === "standard_ingredient_portions"
+                            && (visionMarket.costCoverage === "complete" || visionMarket.costCoverage === "partial")
+                            && typeof visionMarket.totalEstCostBdt === "number"
+                            && Number.isFinite(visionMarket.totalEstCostBdt) && visionMarket.totalEstCostBdt > 0
+                            ? ` · ${visionMarket.costCoverage === "partial" ? "Matched ingredients" : "Ingredients"} ~৳${visionMarket.totalEstCostBdt}`
+                            : " · Price estimate unavailable"}
+                          {visionMarket.costCoverage === "complete" && visionMarket.savingsBasis === "restaurant_price"
+                            && typeof visionMarket.estCostSavingsBdt === "number"
+                            && Number.isFinite(visionMarket.estCostSavingsBdt) && visionMarket.estCostSavingsBdt > 0 &&
+                            ` · Saves ~৳${visionMarket.estCostSavingsBdt} vs restaurant`}
+                        </p>
+                        <p className="text-white/80">{visionMarket.description}</p>
+                      </div>
+                    )}
+                    {profile && (
+                      <p className="text-xs text-white/80 pt-1">
+                        {lang === "bn" ? "প্রোফাইলের লক্ষ্য: " : "Profile goal: "}{t(`on.step7.${profile.goal}`)}
                       </p>
                     )}
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <Button
                       onClick={handleGenerate}
-                      disabled={generating}
+                      disabled={generating || !profile || !preferencesReady || unsupportedCapabilities.length > 0}
                       className="rounded-2xl bg-[#98DF26] hover:bg-[#88CF1E] text-[#1E4D3B] font-extrabold text-xs sm:text-sm px-5 py-2.5 shadow-md"
                     >
                       {generating ? (
@@ -544,7 +589,7 @@ export function ShoppingScreen() {
                       Generate Dhaka Basket
                     </Button>
                     <button
-                      onClick={clearStagedVision}
+                      onClick={clearMealInspiration}
                       className="p-2 rounded-xl text-white/60 hover:text-white hover:bg-white/10 transition-colors"
                       title="Clear Vision Staging"
                     >
@@ -562,16 +607,44 @@ export function ShoppingScreen() {
                 animate={{ opacity: 1, y: 0 }}
                 className="space-y-6"
               >
-                {/* 2. Health Goal Textarea & Quick Chips */}
+                {/* 2. Profile Goal, Food Focus & Quick Chips */}
                 <div className="bg-white rounded-3xl border border-[#DCE4E1] p-5 sm:p-6 shadow-sm space-y-3">
-                  <label className="block text-sm font-bold text-[#1E4D3B]">
-                    {t("aishop.goal.label")}
+                  <div className="flex items-start justify-between gap-3 rounded-2xl bg-[#F4F7F6] p-3.5">
+                    <div className="space-y-1">
+                      <p className="text-sm font-bold text-[#1E4D3B]">
+                        {lang === "bn" ? "প্রোফাইলের লক্ষ্য: " : "Goal from your profile: "}
+                        {profile ? t(`on.step7.${profile.goal}`) : (lang === "bn" ? "প্রোফাইল সম্পূর্ণ করুন" : "Complete your profile")}
+                      </p>
+                      {profile && targets && (
+                        <p className="text-xs text-[#5A6E69]">
+                          {lang === "bn" ? "দৈনিক লক্ষ্য: " : "Daily targets: "}
+                          {targets.dailyCalories} kcal · {targets.protein}g {lang === "bn" ? "প্রোটিন" : "protein"}
+                        </p>
+                      )}
+                      <p className="text-xs text-[#5A6E69]">
+                        {lang === "bn"
+                          ? "পুষ্টির লক্ষ্য আপনার প্রোফাইল থেকে নেওয়া হয়। লক্ষ্য বদলাতে সেটিংস ব্যবহার করুন।"
+                          : "Nutrition targets use your profile. Change your goal in Settings."}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setView("settings")}
+                      className="shrink-0 text-xs font-semibold text-[#1E4D3B] underline underline-offset-2"
+                    >
+                      {t("common.edit")}
+                    </button>
+                  </div>
+                  <label htmlFor="grocery-food-focus" className="block text-sm font-bold text-[#1E4D3B]">
+                    {lang === "bn" ? "খাবারের পছন্দ ও পরিকল্পনার নির্দেশনা" : "Food preferences & coaching focus"}
                   </label>
                   <textarea
+                    id="grocery-food-focus"
                     rows={3}
                     value={healthGoal}
                     onChange={(e) => setHealthGoal(e.target.value)}
-                    placeholder={t("aishop.goal.placeholder")}
+                    disabled={!profile || generating}
+                    placeholder={lang === "bn" ? "যেমন: আঁশসমৃদ্ধ খাবার, সাশ্রয়ী প্রোটিন, বা পছন্দের স্থানীয় উপকরণ..." : "E.g., filling high-fiber meals, affordable protein, or favorite local ingredients..."}
                     className="w-full rounded-2xl border border-[#DCE4E1] bg-[#F4F7F6] p-3.5 text-sm text-[#1E4D3B] placeholder:text-[#5A6E69]/50 focus:outline-none focus:border-[#5CB85C]"
                   />
                   <div className="flex flex-wrap gap-2 pt-1">
@@ -580,12 +653,29 @@ export function ShoppingScreen() {
                         key={q.id}
                         type="button"
                         onClick={() => setHealthGoal(q.text)}
+                        disabled={!profile || generating}
                         className="px-3 py-1.5 rounded-xl border border-[#DCE4E1] bg-[#F4F7F6] text-xs font-medium text-[#1E4D3B] hover:border-[#5CB85C] hover:bg-[#5CB85C]/10 transition-all"
                       >
                         {q.label}
                       </button>
                     ))}
                   </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" disabled className="rounded-xl border border-[#DCE4E1] px-3 py-1.5 text-xs text-[#5A6E69] opacity-60">
+                      {lang === "bn" ? "Diabetic / low-GI পরিকল্পনা — এখন অনুপলব্ধ" : "Diabetic / low-GI planning — unavailable"}
+                    </button>
+                    <button type="button" disabled className="rounded-xl border border-[#DCE4E1] px-3 py-1.5 text-xs text-[#5A6E69] opacity-60">
+                      {lang === "bn" ? "Low-sodium পরিকল্পনা — এখন অনুপলব্ধ" : "Low-sodium planning — unavailable"}
+                    </button>
+                  </div>
+                  <p className="text-xs text-[#5A6E69]">
+                    {lang === "bn" ? "এই বিশেষ পরিকল্পনাগুলোর সীমা যাচাই করার নির্ভরযোগ্য nutrient data এখন নেই। সাধারণ খাবারের পরিকল্পনা চালু আছে।" : "Verified nutrient data is not yet available to enforce these specialized planning limits. General food planning remains available."}
+                  </p>
+                  {unsupportedCapabilities.length > 0 && (
+                    <div role="alert" className="rounded-xl border border-[#E06D53] bg-[#FFF4F1] p-3 space-y-2 text-xs text-[#8A3B2A]">
+                      {unsupportedCapabilities.map((capability) => <p key={capability.id}>{lang === "bn" ? capability.reasonBn : capability.reason}</p>)}
+                    </div>
+                  )}
                 </div>
 
                 {/* 4. Duration & Budget Modes */}
@@ -683,6 +773,9 @@ export function ShoppingScreen() {
                           </span>
                           <input
                             type="number"
+                            min="0.01"
+                            step="0.01"
+                            aria-label={lang === "bn" ? "মোট বাজেটের সীমা (টাকা)" : "Total budget limit in BDT"}
                             value={budgetLimitBdt}
                             onChange={(e) => setBudgetLimitBdt(e.target.value)}
                             placeholder={t("aishop.budget.limitPlaceholder")}
@@ -710,7 +803,9 @@ export function ShoppingScreen() {
                         {t("aishop.pref.title")}
                       </h4>
                       <p className="text-xs text-[#5A6E69]">
-                        Allergies: {allergies.length ? allergies.join(", ") : "None"} · Diet: {dietaryRestrictions.join(", ")}
+                        {preferencesState.saved
+                          ? `Allergies: ${preferencesState.saved.allergies.join(", ") || "None saved"} · Diet: ${preferencesState.saved.dietaryRestrictions.join(", ") || "None saved"}`
+                          : (lang === "bn" ? "সংরক্ষিত খাদ্য নিয়ম এখনও লোড হয়নি" : "Saved food rules have not loaded yet")}
                       </p>
                     </div>
                   </div>
@@ -719,6 +814,7 @@ export function ShoppingScreen() {
                     variant="outline"
                     size="sm"
                     onClick={() => setShowPreferencesModal(true)}
+                    disabled={generating}
                     className="rounded-full border-[#DCE4E1] text-xs font-semibold hover:border-[#1E4D3B]"
                   >
                     {t("common.edit")}
@@ -728,7 +824,7 @@ export function ShoppingScreen() {
                 {/* Generate Button */}
                 <Button
                   onClick={handleGenerate}
-                  disabled={generating}
+                  disabled={generating || !profile || !preferencesReady || unsupportedCapabilities.length > 0}
                   className="w-full h-14 rounded-2xl bg-[#1E4D3B] hover:bg-[#1E4D3B]/90 text-white font-bold text-base shadow-lg transition-transform active:scale-[0.99]"
                 >
                   {generating ? (
@@ -747,7 +843,7 @@ export function ShoppingScreen() {
             )}
 
             {/* TAB 2: REVIEWABLE INTERACTIVE SHOPPING LIST */}
-            {tab === "review" && planResult && (
+            {tab === "review" && planResult && preferencesReady && (
               <motion.div
                 initial={{ opacity: 0, y: 15 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -794,32 +890,11 @@ export function ShoppingScreen() {
                     </div>
                   </div>
 
-                  {/* Targets not met: explains why kcal/protein fall outside ±10% or the budget blocks them */}
-                  {planResult.targetsUnmet && (
-                    <div
-                      role="alert"
-                      className="rounded-2xl border border-[#E06D53] bg-[#FFF4F1] p-3 text-xs text-[#8A3B2A] flex items-start gap-2"
-                    >
-                      <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5" />
-                      <div>
-                        <span className="font-bold">{lang === "bn" ? "লক্ষ্যমাত্রা পূরণ হয়নি: " : "Targets not met: "}</span>
-                        {lang === "bn" ? planResult.targetsUnmet.reasonBn : planResult.targetsUnmet.reason}
-                      </div>
-                    </div>
-                  )}
+                  <ShoppingPlanWarnings plan={planResult} lang={lang} onReviewBudget={() => setTab("planner")} />
+                  <p className="text-xs text-[#5A6E69]">{lang === "bn" ? "যাচাইয়ে বর্তমান প্রোফাইল, সময়সীমা, বাজেট ও পণ্যের পরিমাণ ব্যবহার করা হয়েছে।" : "This review uses your current profile, duration, budget and item quantities."}</p>
 
-                  {/* Compromises / Substitution Alert */}
-                  {planResult.budgetAnalysis.compromisesMade && (
-                    <div className="rounded-2xl border border-[#F2D15B] bg-[#FFFBEA] p-3 text-xs text-[#856404] flex items-start gap-2">
-                      <Info className="h-4 w-4 shrink-0 mt-0.5" />
-                      <div>
-                        <span className="font-bold">Budget Compromise & Substitution: </span>
-                        {planResult.budgetAnalysis.compromisesMade}
-                      </div>
-                    </div>
-                  )}
-
-                  <p className="text-sm">{lang === "bn" ? "দাম বেঞ্চমার্ক অনুমান (স্থির ঢাকা তালিকা), সরাসরি খুচরা বিক্রেতার লাইভ দাম নয়।" : "Prices come from a live retailer price where one was read, otherwise from historical Dhaka data or the static benchmark table."}</p>
+                  <p className="text-sm text-[#5A6E69]">{lang === "bn" ? "মোট খরচে প্রয়োজনীয় পুরো প্যাকের দাম ধরা হয়েছে। পুষ্টির হিসাব শুধু খাবারের জন্য বরাদ্দ পরিমাণ থেকে। ডেলিভারি বা অন্য ফি এতে নেই; প্রতিটি পণ্যের দামের উৎস নিচে দেখুন।" : "The total includes whole packs needed for purchase. Nutrition uses only the amount allocated to meals. Delivery and other fees are excluded; each item's price source appears below."}</p>
+                  <InventoryCoverage inventory={planResult.inventory} lang={lang} />
                   {planResult.stockExcluded?.length > 0 && (
                     <p className="text-sm text-[#8A3B2A]">
                       {lang === "bn" ? "স্টকে না থাকায় বাদ দেওয়া হয়েছে: " : "Left out because retailer reports out of stock: "}
@@ -827,8 +902,17 @@ export function ShoppingScreen() {
                     </p>
                   )}
                   {planResult.nutrition.dailyCalories < planResult.targetComparison.targetDailyCalories && <p className="text-sm">{lang === "bn" ? "এই তালিকা দৈনিক শক্তির চাহিদার একটি অংশ পূরণ করে।" : "This basket covers part of your daily energy target."}</p>}
-                  {planResult.context && <section className="space-y-2 text-sm"><p>{planResult.context.tip}</p>{planResult.context.offers.map(offer => <p key={offer.url}><a className="underline" href={offer.url} target="_blank" rel="noreferrer">{offer.name} · {lang === "bn" ? "খুচরা পণ্যের পাতা" : "retailer page"}</a> · {offer.stock === "Unverified" ? (lang === "bn" ? "স্টক যাচাই হয়নি" : "stock not verified") : offer.stock === "In stock" ? (lang === "bn" ? "স্টকে আছে" : "in stock") : (lang === "bn" ? "স্টকে নেই" : "out of stock")} · {new Date(offer.checkedAt).toLocaleString()}</p>)}</section>}
-                  <a className="text-sm underline" target="_blank" rel="noreferrer" href="https://www.fao.org/nutrition/education/dietary-guidelines/regions/bangladesh/en/">{lang === "bn" ? "বাংলাদেশের খাদ্য নির্দেশিকা" : "Bangladesh food-based dietary guidelines"}</a>
+                  {planResult.context && !planResult.guidelineSupport && <p className="text-sm">{planResult.context.tip}</p>}
+                  <GuidelineSupportPanel support={planResult.guidelineSupport} lang={lang} />
+                  {planResult.seasonality && (
+                    <div className="rounded-2xl border border-[#DCE4E1] bg-[#F4F7F6] p-3 text-xs text-[#5A6E69] space-y-1">
+                      <p className="font-semibold text-[#1E4D3B]">{lang === "bn" ? "সংরক্ষিত মৌসুমি প্রেক্ষাপট" : "Recorded seasonal context"} · {formatSeasonalEvaluationDate(planResult.seasonality.evaluatedAt, lang)}</p>
+                      <p>{lang === "bn" ? planResult.seasonality.messageBn : planResult.seasonality.message}</p>
+                      <p>{lang === "bn" ? `বর্তমান তালিকায় মৌসুমি চিহ্নের সাথে মিলে ${planResult.seasonality.selectedFoodIds.length}টি খাবার।` : `${planResult.seasonality.selectedFoodIds.length} foods in the current basket match that seasonal preference.`}</p>
+                      <a href={planResult.seasonality.calendarSourceUrl} target="_blank" rel="noopener noreferrer" className="underline">{lang === "bn" ? "মৌসুমের ক্যালেন্ডারের উৎস" : "Climate calendar source"}</a>
+                    </div>
+                  )}
+                  <NutritionProvenancePanel summary={planResult.nutritionProvenance} lang={lang} />
                   {/* Nutritional Summary: Basket Total & Estimated Daily Average (Raw edible portion basis) */}
                   <div className="pt-2 border-t border-[#E5ECE9]">
                     <div className="text-xs font-bold text-[#1E4D3B] mb-2 flex items-center justify-between">
@@ -977,7 +1061,8 @@ export function ShoppingScreen() {
                               <div className="flex items-center border border-[#DCE4E1] rounded-xl bg-white px-1 py-0.5">
                                 <button
                                   type="button"
-                                  onClick={() => updateItemQuantity(item.id, item.quantity - 0.5)}
+                                  onClick={() => updateItemQuantity(item.id, item.quantity - (item.unit === "kg" ? 0.1 : item.unit === "litre" ? 0.25 : 1))}
+                                  aria-label={`Decrease meal quantity for ${item.genericName}`}
                                   className="w-6 h-6 rounded flex items-center justify-center text-[#5A6E69] hover:text-[#1E4D3B]"
                                 >
                                   -
@@ -987,7 +1072,8 @@ export function ShoppingScreen() {
                                 </span>
                                 <button
                                   type="button"
-                                  onClick={() => updateItemQuantity(item.id, item.quantity + 0.5)}
+                                  onClick={() => updateItemQuantity(item.id, item.quantity + (item.unit === "kg" ? 0.1 : item.unit === "litre" ? 0.25 : 1))}
+                                  aria-label={`Increase meal quantity for ${item.genericName}`}
                                   className="w-6 h-6 rounded flex items-center justify-center text-[#5A6E69] hover:text-[#1E4D3B]"
                                 >
                                   +
@@ -998,9 +1084,18 @@ export function ShoppingScreen() {
                               <div className="flex items-center gap-1">
                                 <span className="text-xs text-[#5A6E69]">@ ৳</span>
                                 <input
+                                  key={`${item.id}:${item.unitPrice}`}
                                   type="number"
-                                  value={item.unitPrice || ""}
-                                  onChange={(e) => updateItemPrice(item.id, Number(e.target.value))}
+                                  min="0.01"
+                                  step="0.01"
+                                  defaultValue={item.unitPrice || ""}
+                                  onBlur={(e) => {
+                                    const value = Number(e.currentTarget.value);
+                                    if (!Number.isFinite(value) || value <= 0) e.currentTarget.value = String(item.unitPrice);
+                                    updateItemPrice(item.id, value);
+                                  }}
+                                  onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+                                  aria-label={`${item.genericName} estimated price per ${item.unit}`}
                                   placeholder="0"
                                   className="w-16 px-1.5 py-1 rounded-lg border border-[#DCE4E1] bg-white text-xs text-[#1E4D3B] font-bold text-right focus:outline-none focus:border-[#5CB85C]"
                                 />
@@ -1024,6 +1119,8 @@ export function ShoppingScreen() {
                               </button>
                             </div>
                           </div>
+
+                          <PriceDetails item={item} lang={lang} />
 
                           {/* Expandable Explanation */}
                           <AnimatePresence>
@@ -1116,6 +1213,7 @@ export function ShoppingScreen() {
                             size="sm"
                             variant="outline"
                             onClick={() => handleLoadSavedList(list)}
+                            disabled={!profile || !preferencesReady}
                             className="rounded-full border-[#DCE4E1] text-[#1E4D3B] text-xs font-semibold hover:border-[#1E4D3B]"
                           >
                             {t("aishop.history.reload")}
@@ -1157,6 +1255,8 @@ export function ShoppingScreen() {
               </button>
             </div>
 
+            <PreferenceStatus state={preferencesState} lang={lang} onRetry={() => void preferencesClient.load()} onSave={() => void handleSavePreferences()} />
+            <fieldset disabled={preferencesState.phase !== "ready" || generating} className="space-y-5 disabled:opacity-60">
             {/* Allergies (Strict Hard Exclusions) */}
             <div className="space-y-2">
               <label className="text-xs font-bold text-[#1E4D3B] uppercase tracking-wider">
@@ -1169,6 +1269,10 @@ export function ShoppingScreen() {
                   { id: "egg", label: "Egg / Dim (ডিম)" },
                   { id: "dairy", label: "Dairy / Milk (দুধ)" },
                   { id: "gluten", label: "Gluten / Atta (আটা)" },
+                  { id: "peanut", label: "Peanut / Groundnut (চিনাবাদাম)" },
+                  { id: "nuts", label: "Nuts / Mixed nuts (বাদাম)" },
+                  { id: "soy", label: "Soy / Tofu (সয়া)" },
+                  ...allergies.filter((value) => !["shellfish", "fish", "egg", "dairy", "gluten", "peanut", "nuts", "soy"].includes(value)).map((value) => ({ id: value, label: value })),
                 ].map((item) => {
                   const selected = allergies.includes(item.id);
                   return (
@@ -1202,13 +1306,15 @@ export function ShoppingScreen() {
               <div className="flex flex-wrap gap-2">
                 {[
                   { id: "lactose", label: "Lactose Intolerance" },
-                  { id: "fodmap", label: "FODMAP Sensitivity" },
+                  { id: "fodmap", label: "FODMAP — planning unavailable" },
+                  ...intolerances.filter((value) => !["lactose", "fodmap"].includes(value)).map((value) => ({ id: value, label: value })),
                 ].map((item) => {
                   const selected = intolerances.includes(item.id);
                   return (
                     <button
                       key={item.id}
                       type="button"
+                      disabled={item.id === "fodmap" && !selected}
                       onClick={() =>
                         setIntolerances((prev) =>
                           selected ? prev.filter((i) => i !== item.id) : [...prev, item.id]
@@ -1226,6 +1332,7 @@ export function ShoppingScreen() {
                   );
                 })}
               </div>
+              <p className="text-xs text-[#5A6E69]">{lang === "bn" ? "FODMAP-এর জন্য খাবারের পরিমাণভিত্তিক data প্রয়োজন। সংরক্ষিত এই শর্ত থাকলে planner সেটি উপেক্ষা করে তালিকা তৈরি করবে না।" : "FODMAP planning needs verified portion-level data. If this requirement is saved, the planner will not ignore it to generate a basket."}</p>
             </div>
 
             {/* Dietary Restrictions */}
@@ -1238,6 +1345,8 @@ export function ShoppingScreen() {
                   { id: "halal", label: "Halal (হাঁলাল)" },
                   { id: "vegetarian", label: "Vegetarian (নিরামিষ)" },
                   { id: "vegan", label: "Vegan" },
+                  { id: "pescatarian", label: "Pescatarian" },
+                  ...dietaryRestrictions.filter((value) => !["halal", "vegetarian", "vegan", "pescatarian"].includes(value)).map((value) => ({ id: value, label: value })),
                 ].map((item) => {
                   const selected = dietaryRestrictions.includes(item.id);
                   return (
@@ -1315,28 +1424,19 @@ export function ShoppingScreen() {
               </div>
             </div>
 
+            </fieldset>
             <Button
-              onClick={async () => {
-                setShowPreferencesModal(false);
-                try {
-                  await fetch("/api/grocery/preferences", {
-                    method: "PUT",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                      allergies,
-                      intolerances,
-                      dietaryRestrictions,
-                      dislikedFoods,
-                    }),
-                  });
-                } catch {
-                  // silent
-                }
-              }}
+              onClick={() => void handleSavePreferences(true)}
+              disabled={preferencesState.phase !== "ready" || generating}
               className="w-full rounded-2xl bg-[#1E4D3B] text-white font-bold h-11"
             >
-              {t("common.save")}
+              {preferencesState.phase === "saving" ? (lang === "bn" ? "সংরক্ষণ হচ্ছে…" : "Saving…") : t("common.save")}
             </Button>
+            {preferencesState.dirty && preferencesState.phase === "ready" && (
+              <button type="button" onClick={() => preferencesClient.discardDraft()} className="w-full text-xs underline text-[#5A6E69]">
+                {lang === "bn" ? "অসম্পূর্ণ পরিবর্তন বাদ দিন" : "Discard unsaved changes"}
+              </button>
+            )}
           </motion.div>
         </div>
       )}

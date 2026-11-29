@@ -1,47 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth/require-user";
+import { foodPreferencesUpdateSchema } from "@/lib/food-preferences";
+import { loadFoodPreferences, parseStoredFoodPreferences, PreferencesUnavailableError } from "@/lib/services/food-preferences";
 
 export const runtime = "nodejs";
-
-const DEFAULT_PREFERENCES = {
-  allergies: [],
-  intolerances: [],
-  dietaryRestrictions: ["halal"],
-  dislikedFoods: [],
-  defaultBudgetMode: "max",
-};
-
-function parseList(raw: string | null | undefined, fallback: unknown[] = []): unknown[] {
-  try {
-    const value = JSON.parse(raw || JSON.stringify(fallback));
-    return Array.isArray(value) ? value.map(String).filter(Boolean) : fallback;
-  } catch {
-    return fallback;
-  }
-}
 
 export async function GET(req: NextRequest) {
   const auth = await requireUser(req);
   if ("error" in auth) return auth.error;
 
   try {
-    const pref = await db.userFoodPreference.findUnique({ where: { userId: auth.userId } });
-    if (!pref) return NextResponse.json({ success: true, preferences: DEFAULT_PREFERENCES });
-
-    return NextResponse.json({
-      success: true,
-      preferences: {
-        allergies: parseList(pref.allergies),
-        intolerances: parseList(pref.intolerances),
-        dietaryRestrictions: parseList(pref.dietaryRestrictions, ["halal"]),
-        dislikedFoods: parseList(pref.dislikedFoods),
-        defaultBudgetMode: pref.defaultBudgetMode || "max",
-      },
-    });
-  } catch (err) {
-    console.error("[api/grocery/preferences GET] error:", err);
-    return NextResponse.json({ success: false, error: "Failed to fetch preferences" }, { status: 500 });
+    const preferences = await loadFoodPreferences(auth.userId);
+    return NextResponse.json({ success: true, preferences });
+  } catch {
+    const error = new PreferencesUnavailableError();
+    return NextResponse.json({ success: false, code: error.code, error: error.message }, { status: error.status });
   }
 }
 
@@ -49,41 +23,42 @@ export async function PUT(req: NextRequest) {
   const auth = await requireUser(req);
   if ("error" in auth) return auth.error;
 
+  let body: unknown;
   try {
-    const body = await req.json();
-    // The user id comes from the session only. Any userId in the body is ignored.
-    const allergies = Array.isArray(body.allergies) ? body.allergies.map(String) : [];
-    const intolerances = Array.isArray(body.intolerances) ? body.intolerances.map(String) : [];
-    const dietaryRestrictions = Array.isArray(body.dietaryRestrictions) ? body.dietaryRestrictions.map(String) : ["halal"];
-    const dislikedFoods = Array.isArray(body.dislikedFoods) ? body.dislikedFoods.map(String) : [];
-    const defaultBudgetMode = body.defaultBudgetMode === "cheapest" || body.defaultBudgetMode === "none" ? body.defaultBudgetMode : "max";
-    const userId = auth.userId;
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ success: false, error: "Provide valid JSON containing all four food preference lists." }, { status: 400 });
+  }
+  const parsed = foodPreferencesUpdateSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json({
+      success: false,
+      error: "Provide allergies, intolerances, dietaryRestrictions and dislikedFoods as complete lists of nonempty strings, and a valid budget mode when included.",
+    }, { status: 400 });
+  }
 
+  try {
+    const preferences = parsed.data;
+    // Ownership comes only from the authenticated session. An omitted budget
+    // mode preserves the stored mode; restriction lists are always explicit.
     const data = {
-      allergies: JSON.stringify(allergies),
-      intolerances: JSON.stringify(intolerances),
-      dietaryRestrictions: JSON.stringify(dietaryRestrictions),
-      dislikedFoods: JSON.stringify(dislikedFoods),
-      defaultBudgetMode,
+      allergies: JSON.stringify(preferences.allergies),
+      intolerances: JSON.stringify(preferences.intolerances),
+      dietaryRestrictions: JSON.stringify(preferences.dietaryRestrictions),
+      dislikedFoods: JSON.stringify(preferences.dislikedFoods),
+      ...(preferences.defaultBudgetMode === undefined ? {} : { defaultBudgetMode: preferences.defaultBudgetMode }),
     };
-    const upserted = await db.userFoodPreference.upsert({
-      where: { userId },
-      create: { userId, ...data },
+    const saved = await db.userFoodPreference.upsert({
+      where: { userId: auth.userId },
+      create: { userId: auth.userId, ...data, defaultBudgetMode: preferences.defaultBudgetMode ?? "max" },
       update: data,
     });
-
+    return NextResponse.json({ success: true, preferences: parseStoredFoodPreferences(saved) });
+  } catch {
     return NextResponse.json({
-      success: true,
-      preferences: {
-        allergies: parseList(upserted.allergies),
-        intolerances: parseList(upserted.intolerances),
-        dietaryRestrictions: parseList(upserted.dietaryRestrictions),
-        dislikedFoods: parseList(upserted.dislikedFoods),
-        defaultBudgetMode: upserted.defaultBudgetMode,
-      },
-    });
-  } catch (err) {
-    console.error("[api/grocery/preferences PUT] error:", err);
-    return NextResponse.json({ success: false, error: "Failed to update preferences" }, { status: 500 });
+      success: false,
+      code: "PREFERENCES_SAVE_FAILED",
+      error: "Your food preferences could not be saved. Please retry before generating recommendations.",
+    }, { status: 503 });
   }
 }

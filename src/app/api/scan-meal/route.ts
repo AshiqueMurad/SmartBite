@@ -6,8 +6,14 @@ import { aiRateLimit } from "@/lib/auth/rate-limit";
 import sharp from "sharp";
 import { loadUserContext, describeUserContext } from "@/lib/services/user-context";
 import { enrichIngredients } from "@/lib/services/nutrition-sources";
-import { personalizeMeal } from "@/lib/services/personalization";
-import type { ProfilePayload } from "@/lib/profile-payload";
+import { filterGeneratedMealAdvice, personalizeMeal } from "@/lib/services/personalization";
+import { PreferencesUnavailableError } from "@/lib/services/food-preferences";
+import { assertSupportedNutritionRequest, nutritionCapabilityErrorPayload, UnsupportedNutritionCapabilityError } from "@/lib/services/nutrition-capabilities";
+import { profilePayload } from "@/lib/profile-payload";
+import { profileSchema } from "@/lib/account-data";
+import { finiteNutrient, reconcileMealNutrition, type NutritionCalculation, type NutritionIngredientInput } from "@/lib/nutrition-reconciliation";
+import { ingredientNutritionQuery, type FoodState } from "@/lib/nutrition-identity";
+import { unavailableMealAssessment, type MealAssessmentAvailability } from "@/lib/meal-assessment";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -16,11 +22,15 @@ export interface Ingredient {
   name: string;
   quantity: string;
   calories: number;
+  estimatedGrams?: number | null;
+  foodState?: FoodState;
+  calorieStatus?: "database" | "model_estimate" | "unknown";
 }
 
 export interface MealAnalysisResult {
   mealName: string;
   confidence: number; // 0-1
+  confidenceStatus?: "reported" | "unknown";
   totalCalories: number;
   protein: number;
   carbs: number;
@@ -32,7 +42,9 @@ export interface MealAnalysisResult {
   portionSize: string;
   provider?: string;
   isMenu?: boolean;
-  glycemicImpact?: "low" | "medium" | "high";
+  glycemicImpact?: null;
+  assessmentAvailability?: MealAssessmentAvailability;
+  nutritionCalculation?: NutritionCalculation;
   novaGroup?: number;
   dietaryPivot?: {
     orderSwap?: string;
@@ -40,44 +52,42 @@ export interface MealAnalysisResult {
   };
 }
 
-const SYSTEM_PROMPT = `You are SmartBite Nutrition Intelligence AI, an expert clinical nutrition analyst and culinary scientist. You analyze food photos, raw ingredients, or restaurant menus and return a precise, structured nutritional and metabolic report.
+const SYSTEM_PROMPT = `You are SmartBite's food-image assistant. Identify visible foods and provide a structured, explicitly approximate nutrition estimate. An image cannot measure ingredient weights, hidden recipe details, individual glucose response, or satiety.
 
 Your job:
-1. Determine if the image contains food, drinks, edible ingredients, OR a restaurant menu. If a restaurant menu is detected, extract the featured dishes, identify the best metabolic options, and flag ultra-processed traps.
-2. Identify the dish(es) and individual ingredients visible in the photo. If it is an arrangement of groceries, ingredients, or raw foods, accurately name the spread (e.g., "South Asian Whole Foods Spread", "Fresh Produce & Lean Protein Platter").
-3. Estimate portion sizes realistically.
-4. Calculate total calories and macronutrients (protein, carbs, fat, fiber, sugar) in grams.
-5. Provide metabolic insights: estimated glycemic impact (low/medium/high), NOVA food processing category (1 = unprocessed, 4 = ultra-processed), and 2-4 contextual health insights referencing the actual detected items.
-6. Suggest a "dietary pivot": a smart restaurant order swap or healthier local market staples to prepare at home.
+1. Determine whether the image contains food, drinks, edible ingredients, or a restaurant menu. Menus identify choices, not a consumed meal: use null for nutrition and portion grams when isMenu is true.
+2. Identify the visible food and its separate, non-overlapping ingredients. Do not list both an entire dish and its components as separate portions. Do not invent unseen ingredients or recipe details.
+3. For each ingredient, report raw/cooked state only if supported, otherwise unknown. If a gram estimate is reasonable, give estimatedGrams for the whole edible ingredient portion, excluding bones or packaging; otherwise null. These are model estimates, never measured weights. Do not assume ml equals g or infer exact grams from cups, pieces, or bowls.
+4. Give approximate whole-meal and per-ingredient kcal, protein, carbs, fat, fibre and total sugar when supportable. Use null when unknown; do not replace missing nutrients with zero. Total sugar is not free or added sugar. Keep per-ingredient values consistent with the total estimate.
+5. Give 2-4 short observations about visible ingredients and preparation uncertainty. Do not repeat numeric nutrient or daily-target claims in prose: the application recalculates those after database matching.
+6. A dietaryPivot may suggest a preparation change or local ingredients only when compatible with the user's saved preferences. Keep detected ingredients separate from recommendations.
 
 Return ONLY a valid JSON object with this exact schema (no markdown, no commentary):
 {
-  "mealName": "string — concise dish name, ingredient platter name, or 'Menu: [Key Item]' (or 'Unknown' only if completely non-food)",
-  "portionSize": "string — e.g. '1 plate (350g)' or '1 platter (600g)'",
-  "confidence": number (0-1),
-  "totalCalories": number,
-  "protein": number (grams),
-  "carbs": number (grams),
-  "fat": number (grams),
-  "fiber": number (grams),
-  "sugar": number (grams),
+  "mealName": "concise dish name, ingredient spread name, Menu: [Key Item], or Unknown for non-food",
+  "portionSize": "approximate visible portion description; unknown if not established",
+  "confidence": number (0-1) or null,
+  "totalCalories": number or null,
+  "protein": number (grams) or null,
+  "carbs": number (grams) or null,
+  "fat": number (grams) or null,
+  "fiber": number (grams) or null,
+  "sugar": number (total sugar grams) or null,
   "isMenu": boolean,
-  "glycemicImpact": "low" | "medium" | "high",
-  "novaGroup": number (1 to 4),
   "ingredients": [
-    { "name": "string", "quantity": "string", "calories": number }
+    { "name": "food name", "quantity": "approximate whole edible portion description", "estimatedGrams": number or null, "foodState": "raw" | "cooked" | "unknown", "calories": number or null, "protein": number or null, "carbs": number or null, "fat": number or null, "fiber": number or null, "sugar": number or null }
   ],
   "insights": ["string", "string"],
   "dietaryPivot": {
-    "orderSwap": "string — healthier ordering swap or preparation modification",
+    "orderSwap": "optional compatible ordering or preparation change",
     "marketStaples": ["string", "string"]
   }
 }
 
 Guidelines:
-- If the image contains zero food or menu content (e.g. pure code text, blank document, abstract logo with no food), return: {"mealName":"Unknown","portionSize":"","confidence":0,"totalCalories":0,"protein":0,"carbs":0,"fat":0,"fiber":0,"sugar":0,"isMenu":false,"glycemicImpact":"low","novaGroup":1,"ingredients":[],"insights":["We could not identify food in this image. Please upload a clear photo of a meal, grocery ingredients, or a restaurant menu."]}
-- Insights should reference actual detected content (e.g. "High in bioavailable protein from freshwater fish", "Refined grains cause rapid postprandial glucose spike").
-- Never give medical advice. Frame insights as nutritional and metabolic observations.`;
+- If no food or menu is visible, return {"mealName":"Unknown","confidence":0,"ingredients":[],"insights":["We could not identify food in this image. Please upload a clear photo of a meal, grocery ingredients, or a restaurant menu."]}.
+- Do not provide glycemic-impact/GL/GI scores, glucose or insulin predictions, satiety scores, fullness duration, clinical benefit promises, a meal Nutri-Score, or a free-sugar guideline assessment. The system has no validated measurement for these.
+- State uncertainty plainly. A photo estimate and a database match are not a measured recipe or a medical assessment.`;
 
 function hasServerLLMKey(): boolean {
   return Boolean(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.GROQ_API_KEY || process.env.OPENROUTER_API_KEY);
@@ -88,9 +98,11 @@ function buildSystemPrompt(userContext: string): string {
   return (
     SYSTEM_PROMPT +
     "\n\nPERSONALIZATION (mandatory):\n" + userContext + "\n" +
-    "Rules: compare this meal with the user's daily calorie and protein targets and say how it fits in at least one insight. " +
+    "Rules: the application will compare reconciled nutrient totals with daily targets; do not write numeric target comparisons in model prose. " +
     "If any detected item matches an allergy, intolerance, or disliked food, add an insight starting with 'Allergy alert:' or 'Avoid:'. " +
-    "Make dietaryPivot match the user's goal. Base every insight on items actually visible in the photo."
+    "Do not recommend or praise a meal that conflicts with any allergy, intolerance, dietary restriction or dislike. " +
+    "Never add excluded foods as protein suggestions. Keep detected ingredients separate from recommended foods. " +
+    "Make dietaryPivot match the user's goal and saved food preferences. Base every insight on items actually visible in the photo."
   );
 }
 
@@ -460,9 +472,11 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
+    if ([body.healthGoal, body.metabolicCondition].some(value => value != null && typeof value !== "string")) {
+      return NextResponse.json({ success: false, error: "Health goal and metabolic condition must be text." }, { status: 400 });
+    }
     // Identity comes from the session. Any userId in the body is ignored.
-    const { image, profile } = body as {
-      profile?: ProfilePayload | null;
+    const { image } = body as {
       image?: string;
       apiKey?: string;
       provider?: "gemini" | "groq" | "openrouter";
@@ -482,9 +496,21 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Normalize any image format (AVIF, WebP, PNG, JPEG, etc.) to standard JPEG
-    const { jpegBuffer, jpegBase64, jpegDataUrl } = await normalizeImageToJpeg(image);
-    const userCtx = await loadUserContext(auth.userId, profile ?? null);
+    const parsedProfile = body.profile == null ? null : profileSchema.safeParse(body.profile);
+    if (parsedProfile && !parsedProfile.success) {
+      return NextResponse.json({ success: false, error: "Complete a valid profile before requesting a personalized scan." }, { status: 400 });
+    }
+    const profile = parsedProfile?.success ? profilePayload(parsedProfile.data) : null;
+
+    // Saved preferences are required before image processing or any provider request.
+    const userCtx = await loadUserContext(auth.userId, profile);
+    assertSupportedNutritionRequest({
+      preferences: userCtx,
+      healthGoal: body.healthGoal,
+      metabolicCondition: body.metabolicCondition,
+    });
+    // Normalize any image format (AVIF, WebP, PNG, JPEG, etc.) to standard JPEG.
+    const { jpegBase64 } = await normalizeImageToJpeg(image);
     const systemPrompt = buildSystemPrompt(describeUserContext(userCtx));
 
     const geminiKey = process.env.GEMINI_API_KEY;
@@ -507,20 +533,15 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const sanitize = (v: unknown, fb: number) =>
-      typeof v === "number" && !isNaN(v) ? Math.round(v) : fb;
-    const sanitizeConfidence = (v: unknown, fb: number) =>
-      typeof v === "number" && !isNaN(v) ? Math.min(1, Math.max(0, v)) : fb;
-
-    const mealName = String(parsed.mealName || "Unknown").trim();
-    const confidence = sanitizeConfidence(parsed.confidence, 0.85);
-    const totalCalories = sanitize(parsed.totalCalories, 0);
+    const mealName = typeof parsed.mealName === "string" && parsed.mealName.trim() ? parsed.mealName.trim() : "Unknown";
+    const reportedConfidence = finiteNutrient(parsed.confidence);
+    const confidenceKnown = reportedConfidence !== null && reportedConfidence <= 1;
+    const confidence = confidenceKnown ? reportedConfidence : 0;
 
     // Check if the image is not food
     if (
       mealName.toLowerCase() === "unknown" ||
-      mealName.toLowerCase() === "not food" ||
-      (confidence === 0 && totalCalories === 0)
+      mealName.toLowerCase() === "not food"
     ) {
       return NextResponse.json(
         {
@@ -533,83 +554,109 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const isMenu = Boolean(parsed.isMenu || mealName.toLowerCase().startsWith("menu:"));
-    const glycemicImpact =
-      parsed.glycemicImpact === "high" || parsed.glycemicImpact === "medium" || parsed.glycemicImpact === "low"
-        ? parsed.glycemicImpact
-        : (sanitize(parsed.carbs, 0) > 45 && sanitize(parsed.fiber, 0) < 3)
-        ? "high"
-        : sanitize(parsed.carbs, 0) > 25
-        ? "medium"
-        : "low";
-
-    const novaGroup =
-      typeof parsed.novaGroup === "number" && parsed.novaGroup >= 1 && parsed.novaGroup <= 4
-        ? parsed.novaGroup
-        : isMenu
-        ? 4
-        : 1;
+    const isMenu = parsed.isMenu === true || mealName.toLowerCase().startsWith("menu:");
 
     const dietaryPivot = parsed.dietaryPivot && typeof parsed.dietaryPivot === "object"
       ? {
-          orderSwap: String(parsed.dietaryPivot.orderSwap || "Choose grilled protein and leafy greens with minimal refined oil."),
+          orderSwap: typeof parsed.dietaryPivot.orderSwap === "string" ? parsed.dietaryPivot.orderSwap.trim() : undefined,
           marketStaples: Array.isArray(parsed.dietaryPivot.marketStaples)
-            ? parsed.dietaryPivot.marketStaples.map(String)
-            : ["Sonali Chicken", "Lal Chaal", "Palong Shak", "Musur Dal"],
+            ? parsed.dietaryPivot.marketStaples.filter((name): name is string => typeof name === "string")
+            : [],
         }
       : undefined;
 
+    const inputIngredients: NutritionIngredientInput[] = Array.isArray(parsed.ingredients)
+      ? parsed.ingredients.map(ingredient => {
+          const record = ingredient && typeof ingredient === "object" ? ingredient : {};
+          return {
+            ...record,
+            name: "name" in record && typeof record.name === "string" && record.name.trim() ? record.name.trim() : "Unidentified ingredient",
+            quantity: "quantity" in record && typeof record.quantity === "string" ? record.quantity : "Unknown portion",
+          };
+        }) : [];
+    const ingredientNames = inputIngredients.map(ingredient => ingredient.name);
+    const sourcedNutrition = isMenu ? [] : await enrichIngredients(inputIngredients.map(ingredientNutritionQuery));
+    const nutritionCalculation = reconcileMealNutrition({
+      ingredients: inputIngredients,
+      modelTotals: { kcal: parsed.totalCalories, protein: parsed.protein, carbs: parsed.carbs, fat: parsed.fat, fiber: parsed.fiber, sugar: parsed.sugar },
+      sourced: sourcedNutrition,
+      isMenu,
+    });
+    const nutrientTotals = nutritionCalculation.nutrients;
+    // Legacy numeric keys are kept for API compatibility. A zero placeholder is never evidence:
+    // the calculation metadata carries null, and consumers must check canLog / nutrient.value.
     const result: MealAnalysisResult = {
       mealName,
-      portionSize: String(parsed.portionSize || "1 serving"),
+      portionSize: typeof parsed.portionSize === "string" && parsed.portionSize.trim() ? parsed.portionSize.trim() : "Unknown portion",
       confidence,
-      totalCalories,
-      protein: sanitize(parsed.protein, 0),
-      carbs: sanitize(parsed.carbs, 0),
-      fat: sanitize(parsed.fat, 0),
-      fiber: sanitize(parsed.fiber, 0),
-      sugar: sanitize(parsed.sugar, 0),
+      confidenceStatus: confidenceKnown ? "reported" : "unknown",
+      totalCalories: nutrientTotals.kcal.value ?? 0,
+      protein: nutrientTotals.protein.value ?? 0,
+      carbs: nutrientTotals.carbs.value ?? 0,
+      fat: nutrientTotals.fat.value ?? 0,
+      fiber: nutrientTotals.fiber.value ?? 0,
+      sugar: nutrientTotals.sugar.value ?? 0,
       isMenu,
-      glycemicImpact,
-      novaGroup,
+      glycemicImpact: null,
+      assessmentAvailability: unavailableMealAssessment(),
+      nutritionCalculation,
       dietaryPivot,
-      ingredients: Array.isArray(parsed.ingredients)
-        ? parsed.ingredients.map((ing) => ({
-            name: String(ing.name || "Ingredient"),
-            quantity: String(ing.quantity || "1 serving"),
-            calories: sanitize(ing.calories, 0),
-          }))
-        : [],
+      ingredients: inputIngredients.map((ingredient, index) => ({
+        name: ingredient.name,
+        quantity: ingredient.quantity ?? "Unknown portion",
+        calories: nutritionCalculation.ingredients[index].nutrients.kcal.value ?? 0,
+        calorieStatus: nutritionCalculation.ingredients[index].nutrients.kcal.basis,
+        estimatedGrams: nutritionCalculation.ingredients[index].massGrams,
+        foodState: nutritionCalculation.ingredients[index].foodState,
+      })),
       insights: Array.isArray(parsed.insights)
-        ? parsed.insights.map((i) => String(i))
-        : ["Analysis complete based on visual recognition."],
+        ? parsed.insights.filter((insight): insight is string => typeof insight === "string")
+        : [],
       provider: usedProvider,
     };
 
-    // Live nutrition lookups and a personalized fit check against the user's own targets and rules.
-    const ingredientNames = result.ingredients.map((i) => i.name);
-    const sourcedNutrition = await enrichIngredients(ingredientNames);
+    // Personalization uses the reconciled, nullable values, never the compatibility placeholders.
     const personalization = personalizeMeal(
       {
-        totalCalories: result.totalCalories,
-        protein: result.protein,
-        sugar: result.sugar,
-        ingredientNames,
+        totalCalories: nutrientTotals.kcal.value,
+        protein: nutrientTotals.protein.value,
+        sugar: nutrientTotals.sugar.value,
+        // The meal name can reveal an excluded food missing from the ingredient array.
+        ingredientNames: [result.mealName, ...ingredientNames],
         sourced: sourcedNutrition,
       },
       userCtx
     );
+    const safeAdvice = filterGeneratedMealAdvice(result, userCtx, personalization);
+    // Model prose was generated before reconciliation. Quantitative claims cannot be retained
+    // as if they described the database-derived totals; current comparisons come from above.
+    const numericNutritionClaim = /\d+(?:\.\d+)?\s*(?:kcal|calories?|grams?|g\b|%|percent)/i;
+    const reconciledInsights = safeAdvice.insights.filter(text => !numericNutritionClaim.test(text));
+    const safeOrderSwap = safeAdvice.dietaryPivot?.orderSwap;
+    const quantifiedSwap = Boolean(safeOrderSwap && numericNutritionClaim.test(safeOrderSwap));
+    const validatedPivot = safeAdvice.dietaryPivot ? { ...safeAdvice.dietaryPivot, orderSwap: quantifiedSwap ? undefined : safeOrderSwap } : undefined;
 
     return NextResponse.json({
       success: true,
       result: {
         ...result,
-        insights: [...personalization.notes, ...result.insights],
+        dietaryPivot: validatedPivot,
+        insights: [
+          ...personalization.notes,
+          ...reconciledInsights,
+          ...(safeAdvice.suppressed || quantifiedSwap || reconciledInsights.length !== safeAdvice.insights.length ? ["Some generated advice was withheld because it could not be validated against your saved food preferences, the current nutrition totals, or the supported nutrition guidance."] : []),
+        ],
         personalization,
         sourcedNutrition,
       },
     });
   } catch (err) {
+    if (err instanceof PreferencesUnavailableError) {
+      return NextResponse.json({ success: false, error: err.message, code: err.code }, { status: err.status });
+    }
+    if (err instanceof UnsupportedNutritionCapabilityError) {
+      return NextResponse.json({ success: false, ...nutritionCapabilityErrorPayload(err) }, { status: err.status });
+    }
     console.error("[scan-meal] error:", err);
     const message = err instanceof Error ? err.message : "Unknown error";
     return NextResponse.json(

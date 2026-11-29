@@ -44,3 +44,47 @@ describe("cross-device merging",()=>{
   expect(accountDataSchema.safeParse(data).success).toBe(false);
  });
 });
+
+describe("unknown diary nutrients", () => {
+ it("round-trips unknown values separately from numeric historical values and genuine zero", () => {
+  const unknown = {
+   ...meal("unknown", "2026-11-28"), fiber: null, sugar: null,
+   ingredients: [{ name: "Unresolved ingredient", nameBn: "", quantity: "estimated portion", calories: null }],
+  };
+  const zero = {
+   ...meal("zero", "2026-11-28"), fiber: 0, sugar: 0,
+   ingredients: [{ name: "Water", nameBn: "", quantity: "1 glass", calories: 0 }],
+  };
+  const historical = meal("historical", "2026-11-28");
+  const data = { ...emptyAccountData(), foodDiary: [unknown, zero, historical] };
+  const restored = accountDataSchema.parse(JSON.parse(JSON.stringify(data)));
+  expect(restored.foodDiary).toEqual([unknown, zero, historical]);
+ });
+
+ it("preserves unknown values through independent device changes", () => {
+  const historical = meal("historical", "2026-11-28");
+  const unknown = { ...meal("unknown", "2026-11-28"), fiber: null, sugar: null };
+  const base = { ...emptyAccountData(), foodDiary: [historical] };
+  const result = mergeAccountData(base, { ...base, foodDiary: [...base.foodDiary, unknown] }, {
+   ...base, foodDiary: [{ ...historical, sugar: 0 }],
+  });
+  expect(result.foodDiary).toEqual([{ ...historical, sugar: 0 }, unknown]);
+ });
+
+ it.each(["calories", "protein", "carbs", "fat"])("still requires numeric core %s", nutrient => {
+  const data = { ...emptyAccountData(), foodDiary: [{ ...meal("a", "2026-11-28"), [nutrient]: null }] };
+  expect(accountDataSchema.safeParse(data).success).toBe(false);
+ });
+
+ it.each(["fiber", "sugar"])("does not accept negative %s as unknown", nutrient => {
+  const data = { ...emptyAccountData(), foodDiary: [{ ...meal("a", "2026-11-28"), [nutrient]: -1 }] };
+  expect(accountDataSchema.safeParse(data).success).toBe(false);
+ });
+
+ it("does not accept negative ingredient calories as unknown", () => {
+  const data = { ...emptyAccountData(), foodDiary: [{ ...meal("a", "2026-11-28"), ingredients: [
+   { name: "Ingredient", nameBn: "", quantity: "100 g", calories: -1 },
+  ] }] };
+  expect(accountDataSchema.safeParse(data).success).toBe(false);
+ });
+});

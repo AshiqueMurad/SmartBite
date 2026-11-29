@@ -68,13 +68,16 @@ describe("personalizeMeal", () => {
     expect(fit.allergyAlerts.length).toBe(1);
   });
 
-  it("flags sugar above 10% of energy", () => {
+  it("describes total sugar without judging daily free-sugar guidance", () => {
     const fit = personalizeMeal(
       { totalCalories: 200, protein: 5, sugar: 30, ingredientNames: ["Sweet"], sourced: [] },
       baseCtx
     );
     expect(fit.sugarSharePct).toBe(60);
-    expect(fit.notes.some((n) => n.includes("WHO"))).toBe(true);
+    expect(fit.totalSugarGrams).toBe(30);
+    expect(fit.freeSugarGrams).toBeNull();
+    expect(fit.notes.join(" ")).toContain("Estimated total sugar: 30 g");
+    expect(fit.notes.join(" ")).not.toMatch(/above the WHO|exceeds?|violates?/i);
   });
 
 

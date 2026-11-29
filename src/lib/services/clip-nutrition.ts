@@ -1,6 +1,8 @@
 import { normalizeTerm, singularize } from "./ingredient-matcher";
 import { calculateUserProfileTargets } from "./nutrition-calc";
 import type { UserContext } from "./user-context";
+import { hasMealPreferenceConflict, mealPreferenceWarnings, proteinSuggestion } from "./personalization";
+import { assertSupportedNutritionRequest } from "./nutrition-capabilities";
 
 /** Nutrition estimate returned by the CLIP fallback. */
 export interface NutritionEstimate {
@@ -42,7 +44,8 @@ export const NUTRITION_DB: FoodCatalogEntry[] = [
   { keywords: ["fish", "salmon", "tuna", "rui", "rohu"], name: "Fish Fillet / Curry", quantity: "150g", calories: 220, protein: 32, carbs: 2, fat: 9, fiber: 0, sugar: 0, tags: ["fish", "meat"] },
   { keywords: ["shrimp", "prawn"], name: "Cooked Prawns / Shrimp", quantity: "120g", calories: 140, protein: 26, carbs: 1, fat: 3, fiber: 0, sugar: 0, tags: ["shellfish", "meat"] },
   { keywords: ["egg", "boiled egg"], name: "Hard-Boiled / Cooked Eggs", quantity: "2 large (100g)", calories: 145, protein: 13, carbs: 1, fat: 10, fiber: 0, sugar: 1, tags: ["egg"] },
-  { keywords: ["tofu", "paneer"], name: "Grilled Tofu / Paneer", quantity: "100g", calories: 120, protein: 12, carbs: 3, fat: 7, fiber: 1, sugar: 1, tags: ["soy", "dairy"] },
+  { keywords: ["tofu"], name: "Grilled Tofu", quantity: "100g", calories: 120, protein: 12, carbs: 3, fat: 7, fiber: 1, sugar: 1, tags: ["soy"] },
+  { keywords: ["paneer"], name: "Paneer", quantity: "100g", calories: 120, protein: 12, carbs: 3, fat: 7, fiber: 1, sugar: 1, tags: ["dairy"] },
   { keywords: ["yogurt", "curd", "yoghurt"], name: "Plain Yogurt / Curd", quantity: "150g", calories: 90, protein: 9, carbs: 6, fat: 4, fiber: 0, sugar: 6, tags: ["dairy"] },
   { keywords: ["cheese"], name: "Cheese", quantity: "30g", calories: 110, protein: 7, carbs: 0, fat: 9, fiber: 0, sugar: 0, tags: ["dairy"] },
   { keywords: ["soup", "creamy orange soup", "pumpkin soup"], name: "Creamy Pumpkin / Vegetable Soup", quantity: "1 bowl (240ml)", calories: 165, protein: 4, carbs: 22, fat: 7, fiber: 4, sugar: 6 },
@@ -80,25 +83,6 @@ export const NUTRITION_DB: FoodCatalogEntry[] = [
   { keywords: ["oatmeal", "oat", "porridge"], name: "Cooked Oatmeal", quantity: "1 cup (234g)", calories: 166, protein: 6, carbs: 28, fat: 4, fiber: 4, sugar: 1 },
   { keywords: ["onion", "garlic"], name: "Onion / Garlic (cooking base)", quantity: "1 medium onion (110g)", calories: 44, protein: 1, carbs: 10, fat: 0, fiber: 2, sugar: 5 },
 ];
-
-/** Allergy and intolerance names mapped to the tags used above. */
-const TAG_ALIASES: Record<string, string> = {
-  eggs: "egg", shrimp: "shellfish", prawn: "shellfish", prawns: "shellfish", crab: "shellfish",
-  milk: "dairy", lactose: "dairy", wheat: "gluten", soya: "soy", nut: "nuts", peanut: "nuts",
-};
-
-/** Foods each diet rules out, by tag. */
-const DIET_EXCLUDES: Record<string, string[]> = {
-  vegan: ["meat", "fish", "shellfish", "egg", "dairy"],
-  vegetarian: ["meat", "fish", "shellfish"],
-  pescatarian: ["meat"],
-  pescetarian: ["meat"],
-};
-
-export function tagOf(raw: string): string {
-  const key = normalizeTerm(raw).split(" ").map(singularize).join(" ");
-  return TAG_ALIASES[key] ?? key;
-}
 
 /** Caption or label text reduced to singular whole words, padded so phrase checks match whole words. */
 export function canonicalText(text: string): string {
@@ -149,6 +133,7 @@ export function captionToLabels(caption: string): DetectedLabel[] {
 }
 
 export function buildNutritionFromCaption(detected: DetectedLabel[], ctx: UserContext): NutritionEstimate {
+  assertSupportedNutritionRequest({ preferences: ctx });
   const matchedEntries: FoodCatalogEntry[] = [];
   let matchedLabels = 0;
   for (const d of detected) {
@@ -189,40 +174,34 @@ export function buildNutritionFromCaption(detected: DetectedLabel[], ctx: UserCo
       : `${topNames[0]}, ${topNames[1]} & ${topNames[2]}`;
 
   const insights: string[] = [];
-  insights.push(`Suggested ingredients: ${detected.map((d) => d.label).join(", ") || "none"}`);
+  insights.push(`Detected ingredients: ${detected.map((d) => d.label).join(", ") || "none"}`);
   if (unmatchedLabels.length) {
     insights.push(`No nutrition reference for: ${unmatchedLabels.join(", ")}. Those items are not included in the totals.`);
   }
 
-  // Allergy, intolerance and diet conflicts with the detected foods.
-  const userTags = new Set([...ctx.allergies, ...ctx.intolerances].map(tagOf));
-  const dietRules = ctx.dietaryRestrictions.map((d) => d.toLowerCase().trim());
-  const dietExcluded = new Set<string>();
-  for (const diet of dietRules) for (const tag of DIET_EXCLUDES[diet] ?? []) dietExcluded.add(tag);
-  for (const entry of matchedEntries) {
-    for (const tag of entry.tags ?? []) {
-      if (userTags.has(tag)) insights.push(`Warning: ${entry.name} may contain ${tag}, which is on your allergy or intolerance list.`);
-      else if (dietExcluded.has(tag)) insights.push(`Warning: ${entry.name} may contain ${tag}, which does not fit your diet (${dietRules.join(", ")}).`);
-    }
-  }
+  // Keep observed foods visible, but never treat them as recommended foods when they conflict.
+  const warnings = mealPreferenceWarnings([
+    ...detected.map(item => item.label),
+    ...matchedEntries.map(entry => entry.name),
+    ...matchedEntries.flatMap(entry => (entry.tags ?? []).filter(tag => tag !== "meat")),
+  ], [], ctx);
+  const hasConflict = hasMealPreferenceConflict(warnings);
+  insights.push(...warnings.allergyAlerts, ...warnings.intoleranceWarnings, ...warnings.dietaryFlags, ...warnings.dislikeHits);
 
   // Goal check against the user's daily calorie and protein targets.
   const p = ctx.profile;
   if (p) {
-    const dailyKcal = p.dailyCalories ?? calculateUserProfileTargets({
-      gender: p.gender, age: p.age, height: p.height, currentWeight: p.currentWeight,
-      activityLevel: p.activityLevel, goalType: p.goal,
-    }).targetCalories;
+    const dailyKcal = calculateUserProfileTargets(p).targetCalories;
     const perMeal = dailyKcal / 3;
     if ((p.goal === "lose" || p.goal === "maintain") && totalCalories > perMeal * 1.25) {
       insights.push(`About ${Math.round(totalCalories)} kcal, above a third of your ${Math.round(dailyKcal)} kcal daily target.`);
     }
     if ((p.goal === "muscle" || p.goal === "gain") && protein < 20) {
-      insights.push(`About ${Math.round(protein)} g protein, which is low for your goal. Add eggs, fish, chicken or dal.`);
+      insights.push(`About ${Math.round(protein)} g protein, which is low for your goal. ${proteinSuggestion(ctx, hasConflict)}`);
     }
   }
-  if (protein >= 25) insights.push(`High in protein (${Math.round(protein)}g), supporting muscle maintenance and satiety.`);
-  if (fiber >= 5) insights.push(`Good dietary fiber content (${Math.round(fiber)}g) from the detected vegetables and plant ingredients.`);
+  if (protein >= 25 && !hasConflict) insights.push(`High in protein (${Math.round(protein)}g), supporting muscle maintenance and satiety.`);
+  if (fiber >= 5 && !hasConflict) insights.push(`Good dietary fiber content (${Math.round(fiber)}g) from the detected vegetables and plant ingredients.`);
   if (matchedEntries.length === 1 && matchedEntries[0].name === "Detected Dish") {
     insights.push("No nutrition reference matched the photo, so the values below are a generic estimate.");
   } else if (insights.length < 3) {

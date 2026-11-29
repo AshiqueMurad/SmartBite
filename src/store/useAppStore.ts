@@ -213,7 +213,7 @@ export const useAppStore = create<AppState>()(
           activityLevel: DEMO_PROFILE.activityLevel,
           goal: DEMO_PROFILE.goal,
         };
-        const demoTargets = { ...calculateTargets(demoProfile), protein: 254 };
+        const demoTargets = calculateTargets(demoProfile);
         set({
           onboardingProfile: demoProfile,
           targets: demoTargets,
@@ -347,6 +347,15 @@ export const useAppStore = create<AppState>()(
     {
       name: "smartbite-store",
       version: 2,
+      // Targets are derived from the profile, including when restoring older browser data.
+      // Never let a previously cached target override the canonical calculation.
+      merge: (persisted, current) => {
+        const merged = { ...current, ...(persisted as Partial<AppState>) };
+        return {
+          ...merged,
+          targets: merged.onboardingProfile ? calculateTargets(merged.onboardingProfile) : null,
+        };
+      },
       // Remove the demo meals that older builds injected into every account.
       migrate: (persisted: unknown) => {
         const p = (persisted ?? {}) as any;

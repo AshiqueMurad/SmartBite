@@ -20,4 +20,4 @@ services:
         value: "gemini-flash-lite-latest"
       - key: AUTH_SECRET
         generateValue: true
-      # Optional: set GEMINI_API_KEY in the dashboard.
+      # Set GEMINI_API_KEY in the dashboard for meal scans and grocery generation.

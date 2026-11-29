@@ -103,7 +103,7 @@ describe("auth: identity comes from the session, never from the request", () => 
     const res = await prefs.PUT(req("/api/grocery/preferences", {
       method: "PUT",
       cookie: cookieFor("user-a"),
-      body: { userId: "user-b", allergies: ["egg"] },
+      body: { userId: "user-b", allergies: ["egg"], intolerances: [], dietaryRestrictions: ["halal"], dislikedFoods: [] },
     }));
     expect(res.status).toBe(200);
     expect(db.userFoodPreference.upsert.mock.calls[0][0].where.userId).toBe("user-a");

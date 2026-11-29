@@ -1,4 +1,5 @@
 import { BANGLADESH_FOOD_CATALOG, FoodItemDefinition } from "./bangladesh-food-db";
+import { calculateTargets, type UserProfile } from "@/lib/nutrition";
 
 export interface BasketMacroSummary {
   basketCalories: number;
@@ -86,9 +87,9 @@ export function calculateBasketNutrition(
       hasEstimated = true;
       continue;
     }
-    if (food.isFallbackEstimate) {
-      hasEstimated = true;
-    }
+    // Published reference means are not measurements of this basket either. Quantity/yield
+    // conversions and all untraced values remain estimates, regardless of source coverage.
+    hasEstimated = true;
 
     const edibleGrams = calculateRawEdibleGrams(food, item.quantity);
     const factor = edibleGrams / 100;
@@ -100,71 +101,36 @@ export function calculateBasketNutrition(
     totalFiber += food.fiberPer100g * factor;
   }
 
-  return {
-    basketCalories: Math.round(totalCal),
-    basketProtein: Math.round(totalProtein),
-    basketCarbs: Math.round(totalCarbs),
-    basketFat: Math.round(totalFat),
-    basketFiber: Math.round(totalFiber),
+  // Decimal food-table values can land one binary floating-point step below .5
+  // (for example 8.2 g × 7.5 = 61.49999999999999); preserve normal half-up rounding.
+  const rounded = (value: number) => Math.round(value + Number.EPSILON * Math.max(1, Math.abs(value)));
 
-    dailyCalories: Math.round(totalCal / days),
-    dailyProtein: Math.round(totalProtein / days),
-    dailyCarbs: Math.round(totalCarbs / days),
-    dailyFat: Math.round(totalFat / days),
-    dailyFiber: Math.round(totalFiber / days),
+  return {
+    basketCalories: rounded(totalCal),
+    basketProtein: rounded(totalProtein),
+    basketCarbs: rounded(totalCarbs),
+    basketFat: rounded(totalFat),
+    basketFiber: rounded(totalFiber),
+
+    dailyCalories: rounded(totalCal / days),
+    dailyProtein: rounded(totalProtein / days),
+    dailyCarbs: rounded(totalCarbs / days),
+    dailyFat: rounded(totalFat / days),
+    dailyFiber: rounded(totalFiber / days),
 
     durationDays: days,
     hasEstimatedData: hasEstimated,
-    label: "Estimated Daily Average (Raw edible portion basis)",
+    label: "Estimated Daily Average (Catalog references and approximate values)",
   };
 }
 
-/**
- * Calculates user baseline targets for comparison using Mifflin-St Jeor
- */
-export function calculateUserProfileTargets(profile: {
-  gender?: string;
-  age?: number;
-  height?: number; // cm
-  currentWeight?: number; // kg
-  activityLevel?: string;
-  goalType?: string;
-}) {
-  const gender = profile.gender || "male";
-  const age = profile.age || 26;
-  const height = profile.height || 172;
-  const weight = profile.currentWeight || 68;
-  const activity = profile.activityLevel || "moderate";
-
-  // Mifflin-St Jeor BMR
-  let bmr = 10 * weight + 6.25 * height - 5 * age;
-  bmr = gender === "female" ? bmr - 161 : bmr + 5;
-
-  const multipliers: Record<string, number> = {
-    sedentary: 1.2,
-    light: 1.375,
-    moderate: 1.55,
-    very: 1.725,
-    extreme: 1.9,
-  };
-  const tdee = Math.round(bmr * (multipliers[activity] || 1.45));
-
-  let calorieTarget = tdee;
-  const goal = (profile.goalType || "").toLowerCase();
-  if (goal.includes("loss") || goal.includes("cut") || goal.includes("fat")) {
-    calorieTarget = Math.max(1200, tdee - 450);
-  } else if (goal.includes("gain") || goal.includes("muscle") || goal.includes("bulk")) {
-    calorieTarget = tdee + 350;
-  }
-
-  const targetProtein = Math.round(weight * 1.8); // 1.8g/kg
-  const targetFat = Math.round((calorieTarget * 0.25) / 9);
-  const targetCarbs = Math.max(100, Math.round((calorieTarget - (targetProtein * 4 + targetFat * 9)) / 4));
-
+/** Adapts the shared profile targets to the grocery response's field names. */
+export function calculateUserProfileTargets(profile: UserProfile) {
+  const targets = calculateTargets(profile);
   return {
-    targetCalories: calorieTarget,
-    targetProtein,
-    targetCarbs,
-    targetFat,
+    targetCalories: targets.dailyCalories,
+    targetProtein: targets.protein,
+    targetCarbs: targets.carbs,
+    targetFat: targets.fat,
   };
 }

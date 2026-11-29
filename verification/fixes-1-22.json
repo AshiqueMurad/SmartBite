@@ -1,0 +1,553 @@
+{
+  "updated_date": "2026-11-30",
+  "timezone": "Asia/Dhaka",
+  "scope": "Cumulative SmartBite source changes for user-facing audit issues 1–22; clinical, localization, food-source, seasonal and wider live-data limits remain explicit",
+  "vitest": {
+    "command": "vitest run --reporter=json",
+    "passed": 1260,
+    "failed": 0,
+    "total": 1260,
+    "pending": 0,
+    "files": [
+      {
+        "file": "tests/account-data.test.ts",
+        "status": "passed",
+        "tests": 17
+      },
+      {
+        "file": "tests/account-routes.test.ts",
+        "status": "passed",
+        "tests": 7
+      },
+      {
+        "file": "tests/account-sync.test.ts",
+        "status": "passed",
+        "tests": 7
+      },
+      {
+        "file": "tests/analytics.test.ts",
+        "status": "passed",
+        "tests": 8
+      },
+      {
+        "file": "tests/bangladesh-evidence.test.tsx",
+        "status": "passed",
+        "tests": 17
+      },
+      {
+        "file": "tests/catalog-handoff.test.ts",
+        "status": "passed",
+        "tests": 111
+      },
+      {
+        "file": "tests/catalog-nutrition-provenance.test.tsx",
+        "status": "passed",
+        "tests": 23
+      },
+      {
+        "file": "tests/catalog-scanner.test.ts",
+        "status": "passed",
+        "tests": 15
+      },
+      {
+        "file": "tests/clip-fallback.test.ts",
+        "status": "passed",
+        "tests": 15
+      },
+      {
+        "file": "tests/data-pipeline.test.ts",
+        "status": "passed",
+        "tests": 17
+      },
+      {
+        "file": "tests/diary-unknown-nutrients.test.tsx",
+        "status": "passed",
+        "tests": 6
+      },
+      {
+        "file": "tests/food-preferences-client.test.tsx",
+        "status": "passed",
+        "tests": 16
+      },
+      {
+        "file": "tests/food-preferences-routes.test.ts",
+        "status": "passed",
+        "tests": 28
+      },
+      {
+        "file": "tests/food-preferences.test.ts",
+        "status": "passed",
+        "tests": 31
+      },
+      {
+        "file": "tests/gemini-grocery.test.ts",
+        "status": "passed",
+        "tests": 4
+      },
+      {
+        "file": "tests/grocery-guidelines.test.ts",
+        "status": "passed",
+        "tests": 8
+      },
+      {
+        "file": "tests/grocery-price-provenance.test.ts",
+        "status": "passed",
+        "tests": 1
+      },
+      {
+        "file": "tests/grocery-profile-route.test.ts",
+        "status": "passed",
+        "tests": 14
+      },
+      {
+        "file": "tests/grocery-targets.test.ts",
+        "status": "passed",
+        "tests": 3
+      },
+      {
+        "file": "tests/guideline-panel.test.tsx",
+        "status": "passed",
+        "tests": 8
+      },
+      {
+        "file": "tests/inventory-coverage.test.tsx",
+        "status": "passed",
+        "tests": 5
+      },
+      {
+        "file": "tests/inventory.test.ts",
+        "status": "passed",
+        "tests": 73
+      },
+      {
+        "file": "tests/localized-capabilities.test.ts",
+        "status": "passed",
+        "tests": 34
+      },
+      {
+        "file": "tests/localized-food.test.ts",
+        "status": "passed",
+        "tests": 75
+      },
+      {
+        "file": "tests/market-estimate.test.tsx",
+        "status": "passed",
+        "tests": 22
+      },
+      {
+        "file": "tests/market-pivot-route.test.ts",
+        "status": "passed",
+        "tests": 10
+      },
+      {
+        "file": "tests/meal-assessment.test.tsx",
+        "status": "passed",
+        "tests": 26
+      },
+      {
+        "file": "tests/meal-coaching.test.tsx",
+        "status": "passed",
+        "tests": 15
+      },
+      {
+        "file": "tests/nutrition-reconciliation.test.ts",
+        "status": "passed",
+        "tests": 66
+      },
+      {
+        "file": "tests/nutrition-sources.test.ts",
+        "status": "passed",
+        "tests": 10
+      },
+      {
+        "file": "tests/nutrition-targets.test.ts",
+        "status": "passed",
+        "tests": 78
+      },
+      {
+        "file": "tests/package-optimizer.test.ts",
+        "status": "passed",
+        "tests": 5
+      },
+      {
+        "file": "tests/persisted-targets.test.ts",
+        "status": "passed",
+        "tests": 2
+      },
+      {
+        "file": "tests/personalization.test.ts",
+        "status": "passed",
+        "tests": 8
+      },
+      {
+        "file": "tests/pivot-coaching-route.test.ts",
+        "status": "passed",
+        "tests": 32
+      },
+      {
+        "file": "tests/pivot-coaching.test.ts",
+        "status": "passed",
+        "tests": 7
+      },
+      {
+        "file": "tests/pivot.test.ts",
+        "status": "passed",
+        "tests": 9
+      },
+      {
+        "file": "tests/planner.test.ts",
+        "status": "passed",
+        "tests": 12
+      },
+      {
+        "file": "tests/preference-advice.test.ts",
+        "status": "passed",
+        "tests": 18
+      },
+      {
+        "file": "tests/price-details.test.tsx",
+        "status": "passed",
+        "tests": 16
+      },
+      {
+        "file": "tests/profile-picture.test.ts",
+        "status": "passed",
+        "tests": 6
+      },
+      {
+        "file": "tests/purchase-cost.test.ts",
+        "status": "passed",
+        "tests": 26
+      },
+      {
+        "file": "tests/restriction-capabilities.test.ts",
+        "status": "passed",
+        "tests": 71
+      },
+      {
+        "file": "tests/retailer-availability.test.ts",
+        "status": "passed",
+        "tests": 23
+      },
+      {
+        "file": "tests/saved-grocery-payload.test.ts",
+        "status": "passed",
+        "tests": 11
+      },
+      {
+        "file": "tests/saved-price-boundaries.test.tsx",
+        "status": "passed",
+        "tests": 10
+      },
+      {
+        "file": "tests/scan-display.test.tsx",
+        "status": "passed",
+        "tests": 7
+      },
+      {
+        "file": "tests/scan-meal-nutrition.test.ts",
+        "status": "passed",
+        "tests": 13
+      },
+      {
+        "file": "tests/scan-meal-preferences.test.ts",
+        "status": "passed",
+        "tests": 25
+      },
+      {
+        "file": "tests/scanner-sample-route.test.ts",
+        "status": "passed",
+        "tests": 4
+      },
+      {
+        "file": "tests/scanner-samples.test.tsx",
+        "status": "passed",
+        "tests": 17
+      },
+      {
+        "file": "tests/seasonality.test.ts",
+        "status": "passed",
+        "tests": 14
+      },
+      {
+        "file": "tests/security.test.ts",
+        "status": "passed",
+        "tests": 13
+      },
+      {
+        "file": "tests/shopping-goal.test.ts",
+        "status": "passed",
+        "tests": 10
+      },
+      {
+        "file": "tests/shopping-plan.test.ts",
+        "status": "passed",
+        "tests": 29
+      },
+      {
+        "file": "tests/shopping-preference-gates.test.tsx",
+        "status": "passed",
+        "tests": 15
+      },
+      {
+        "file": "tests/shopping-review-persistence.test.tsx",
+        "status": "passed",
+        "tests": 16
+      },
+      {
+        "file": "tests/stock.test.ts",
+        "status": "passed",
+        "tests": 8
+      },
+      {
+        "file": "tests/sugar-guidance.test.ts",
+        "status": "passed",
+        "tests": 53
+      },
+      {
+        "file": "tests/test-network-policy.test.ts",
+        "status": "passed",
+        "tests": 4
+      },
+      {
+        "file": "tests/ui-lifecycle.test.tsx",
+        "status": "passed",
+        "tests": 6
+      }
+    ]
+  },
+  "typescript": {
+    "command": "npm run typecheck",
+    "result": "passed",
+    "route_types_generated": true
+  },
+  "build": {
+    "command": "npm run build:app",
+    "result": "passed",
+    "prisma_client_generated": true,
+    "static_pages_generated": 17,
+    "full_clip_download_wrapper_rerun": false
+  },
+  "project_lint": {
+    "command": "eslint .",
+    "files": 244,
+    "errors": 0,
+    "warnings": 0,
+    "result": "passed",
+    "previous_five_findings_resolved": true
+  },
+  "production_http_smoke": {
+    "mode": "Local production HTTP; no browser interaction or live provider/database writes",
+    "checks": [
+      {
+        "path": "/",
+        "status": 200,
+        "expected_status": 200,
+        "content_type": "text/html; charset=utf-8",
+        "passed": true
+      },
+      {
+        "path": "/scanner-samples/mixed-food-bowl.jpg",
+        "status": 200,
+        "expected_status": 200,
+        "content_type": "image/jpeg",
+        "passed": true,
+        "source_bytes_match": true
+      },
+      {
+        "path": "/api/grocery/preferences",
+        "status": 401,
+        "expected_status": 401,
+        "content_type": "application/json",
+        "passed": true
+      }
+    ],
+    "passed": true
+  },
+  "issues_10_to_14": {
+    "10": {
+      "software_boundary": "reverified",
+      "clinical_optimizer_implemented": false,
+      "behavior": "Unavailable controls and explicit 422 responses for unsupported clinical requirements; bounded explanation screening"
+    },
+    "11": {
+      "result": "fixed",
+      "behavior": "Bundled real sample input, shared upload conversion, explicit loading/error/cancellation; no canned analysis results"
+    },
+    "12": {
+      "pipeline": "implemented",
+      "catalog_foods": 52,
+      "verified_product_mappings": 5,
+      "remaining_foods_requiring_real_mappings": 47,
+      "runtime_live_coverage_verified": false,
+      "all_catalog_fixture_is_synthetic": true,
+      "locality": "server-configured, defaults to Dhaka; not inferred per user",
+      "behavior": "Validated source/store/locality/times/pack identity; stale/unknown states; shared trusted HTTP/MCP snapshot"
+    },
+    "13": {
+      "result": "fixed",
+      "behavior": "Source and freshness survive generation, optimization, display, edits and saves; saved stock remains historical after manual price changes"
+    },
+    "14": {
+      "result": "fixed",
+      "behavior": "Complete mixed-pack purchase costs; nutrition from meal allocation; optimizer pack-boundary moves; immutable quotes; validated saved/manual totals"
+    }
+  },
+  "integration_regressions": [
+    "Existing 1200 BDT optimizer success keeps its budget and target assertions",
+    "Single small retailer packs do not hit the mixed-pack dynamic-programming step limit",
+    "Malformed source URLs fail validation without exceptions",
+    "Saved packaged foods cannot bypass whole-pack pricing through unit-rate metadata",
+    "Saved pcs/bunch packs cannot have fractional sizes",
+    "Manual price edits cannot turn saved stock into a fresh check",
+    "Accepted inventory pack prices and precision are compatible with the purchase calculator",
+    "Ambiguous fractions, ranges, comma notation, multipliers, scientific notation and conflicting masses cannot silently become ingredient grams",
+    "Whole egg/yolk, coconut/milk, rice/mixed-dish and boiled/roasted mismatches cannot drive verified source totals",
+    "A partial database subtotal remains distinct from the whole-meal estimate",
+    "Unknown fibre, sugar and ingredient calories survive account HTTP and client synchronization round trips; genuine zero is retained",
+    "Unknown core scan totals and menus are blocked in both the log button and handler",
+    "Model-written sugar-limit, glycemic, fullness, nutrient-absorption and Nutri-Score claims cannot recreate the removed structured metrics in tested cases",
+    "Related product records retain reported grades and source identity without grading the photographed meal",
+    "All52 English and52 Bangla catalog-name handoffs remain valid",
+    "Unknown Bangla qualifiers, compound foods, ripeness, preparation and food-part distinctions are retained",
+    "Known Bangla/Banglish clinical requests cannot bypass unavailable-capability responses",
+    "Bangla numerals and explicit mass notation retain previous fraction/range/household ambiguity rejection",
+    "Seasonal preferences preserve budget, target, restriction, stock, locked selection and cheapest-mode priority",
+    "Dhaka seasonal display and month calculation agree across a UTC date boundary",
+    "Exact FCTB food codes, raw states, nutrient values, carbohydrate definitions and single edible-yield application",
+    "Saved or generated source labels cannot upgrade untraced catalog values or unknown guideline source IDs",
+    "Profile, duration, budget and item changes refresh warnings without stale client summaries",
+    "Last-item removal through POST, GET and restore retains zero-nutrition target warnings",
+    "Unknown legacy caps remain unknown and expose an actionable planner field",
+    "Unmocked Fetch attempts fail even if the application catches the request rejection"
+  ],
+  "deployment": {
+    "vercel_redeployed": false,
+    "live_model_e2e_verified": false,
+    "production_database_writes_verified": false,
+    "live_retailer_runtime_verified": false,
+    "interactive_browser_e2e_verified": false,
+    "database_schema_changed": false
+  },
+  "capability_limits": [
+    "Validated diabetes/low-GI, sodium, quantified free-sugar and low-FODMAP planning unavailable",
+    "Wider real-time food supply needs an authorized provider feed and genuine mappings; only5/52 retailer mappings are verified",
+    "Retailer stock and price remain observations with expiry; checkout/delivery fees can differ",
+    "Known catalog/allergen aliases do not certify hidden ingredients or cross-contact",
+    "Bounded basket optimization does not guarantee global optimality or finding every feasible basket",
+    "Photo identification and all ingredient gram quantities remain estimates, including database-scaled meals",
+    "FCTB import is limited to3/52 raw catalog food records;49 rows are untraced approximations and no complete recipe/yield/retention model is implemented",
+    "Guideline corpus has14 curated passages, not every section of the primary documents; clinical/age/pregnancy/infant scopes are not implemented",
+    "Seasonal tags cover2/52 foods and are not verified harvest, freshness, stock or price evidence",
+    "Localization is an explicit common-phrase dictionary, not general translation or complete recipe parsing",
+    "Missing nutrient records stay unknown; generic product search and unknown food state are not verified identities",
+    "Generated-language screening is bounded and does not certify arbitrary medical prose",
+    "Current meal-scan handler requires server Gemini; separate grocery photo recognition requires prepared local CLIP assets",
+    "Fetch isolation and mocked provider/database tests do not establish live integration or interactive browser behavior"
+  ],
+  "package_json_changed": true,
+  "bun_lock_changed": false,
+  "issues_15_to_18": {
+    "15": {
+      "result": "fixed",
+      "behavior": "Primary JSON-LD availability strings, arrays, objects, same-document offer references and aggregate availability; exact product/pack attribution and conservative unknown states retained"
+    },
+    "16": {
+      "result": "fixed_with_explicit_estimation_limits",
+      "behavior": "Per-nutrient database scaling from compatible identity/state/gram basis, complete mixed sums, no subtotal promotion, explicit unknowns, reconciled personalization/display/logging and nullable diary round trips",
+      "mass_is_measured": false,
+      "household_or_volume_conversion_added": false,
+      "verified_complete_recipe_claimed": false
+    },
+    "17": {
+      "result": "fixed",
+      "behavior": "Total sugar is a nullable meal estimate; free sugar remains unknown; no daily free-sugar compliance is inferred from total sugar"
+    },
+    "18": {
+      "result": "fixed_by_removing_unsupported_assessments",
+      "behavior": "Unknown glucose/satiety metrics and confidence stay unknown; bounded shared prose guard; actual product grades only, no default Nutri-Score B",
+      "validated_individual_response_model_added": false,
+      "whole_meal_nutriscore_calculated": false
+    }
+  },
+  "new_test_files_since_previous_delivery": 7,
+  "additional_test_cases_since_previous_delivery": 189,
+  "prisma_schema_changed": false,
+  "challenge_fully_compliant_claimed": false,
+  "package_json_change_scope": "Build/typecheck/verify scripts only; dependency and devDependency versions unchanged",
+  "dependencies_changed": false,
+  "issues_19_to_22": {
+    "19": {
+      "result": "implemented_with_explicit_coverage_limits",
+      "behavior": "Unicode-preserving Bangla/Banglish food and concept aliases, explicit Bangla mass notation, multilingual restriction/capability checks, and secondary seasonal optimizer preferences",
+      "catalog_foods": 52,
+      "seasonally_tagged_foods": 2,
+      "seasonality_basis": "Static catalog estimates, not verified harvest dates or live inventory",
+      "calendar_timezone": "Asia/Dhaka",
+      "general_translation_or_recipe_parser_added": false,
+      "household_mass_conversion_added": false
+    },
+    "20": {
+      "result": "bounded_primary_evidence_and_provenance_implemented",
+      "retrieval_passages": 14,
+      "cited_passages": 10,
+      "general_guidance_passages": 4,
+      "new_bangladesh_2025_passages": 4,
+      "new_bangladesh_2025_publications": 1,
+      "new_fctb_methodology_passages": 1,
+      "catalog_foods": 52,
+      "fctb_reference_foods": 3,
+      "untraced_catalog_foods": 49,
+      "reference_food_ids": [
+        "dal_masoor",
+        "fruit_papaya_pepe",
+        "watermelon_tormuj"
+      ],
+      "provenance_review_date": "2026-11-30",
+      "carbohydrate_derivation": "Source available carbohydrate plus total dietary fibre; published energy retained",
+      "complete_fctb_import": false,
+      "clinical_validation_claimed": false,
+      "behavior": "Canonical per-food source records, bounded applicability, source publication/review metadata, approximate/unknown states, source-claim screening, UI and save/reopen integration"
+    },
+    "21": {
+      "result": "fixed",
+      "behavior": "Current-profile/duration/budget/item review, full-pack cost and macro recalculation, current warnings through edit/save/read/restore, unknown old cap retained, canonical evidence, cleared historical optimizer text",
+      "budget_states": [
+        "within_limit",
+        "over_limit",
+        "no_limit",
+        "limit_unknown"
+      ],
+      "empty_lists_saveable_with_unmet_target_warnings": true,
+      "manual_edits_rerun_selection_optimizer": false
+    },
+    "22": {
+      "result": "implemented_with_verification_scope_disclosed",
+      "behavior": "Blocking Fetch fixtures including caught attempts, isolated provider defaults, documented repeatable check scripts, current README/environment/build claims",
+      "network_guard_scope": "Fetch; not arbitrary native network libraries",
+      "provider_and_database_boundaries_mocked": true,
+      "real_catalog_targets_pricing_optimizer_exercised": true,
+      "live_e2e_claimed": false
+    }
+  },
+  "primary_source_records": [
+    {
+      "title": "National Dietary Guidelines for Bangladesh 2025",
+      "url": "https://cdn.who.int/media/docs/default-source/searo/bangladesh/national-dietary-guidelines-for-bangladesh.pdf",
+      "locator": "General guidance, printed page 10",
+      "scope": "Four curated general guidance passages; no age/pregnancy/infant/disease optimizer"
+    },
+    {
+      "title": "Food Composition Table for Bangladesh 2013",
+      "url": "https://www.fao.org/fileadmin/templates/food_composition/documents/FCT_10_2_14_final_version.pdf",
+      "locator": "Printed xi/xiv definitions, page 17 lentil code02_0008, page78 papaya08_0035 and watermelon08_0042; PDF pages42/103 one-based",
+      "scope": "Three raw food records per100g edible portion; reference means"
+    },
+    {
+      "title": "The future Climate of Bangladesh, BMD / Met Norway 2025",
+      "url": "https://server6.bmd.gov.bd/file/2025/11/20/pdf/195905.pdf",
+      "locator": "Page17 seasonal calendar",
+      "scope": "Climate month definitions only; does not verify crop tags"
+    }
+  ]
+}

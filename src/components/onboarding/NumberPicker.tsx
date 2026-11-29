@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useReducedMotion } from "framer-motion";
 import { useI18n } from "@/components/providers/AppProvider";
 
@@ -16,9 +16,18 @@ export function NumberPicker({value,onChange,min:MIN,max:MAX,label,unit,secondar
   const drag = useRef<{x:number;scroll:number;moved:boolean} | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const change = useRef(onChange);
-  change.current=onChange;
-  const [position,setPosition] = useState(clamp(value));
-  const [draft,setDraft] = useState(String(clamp(value)));
+  useLayoutEffect(()=>{change.current=onChange;},[onChange]);
+  const [selection,setSelection] = useState(()=>({
+    value, min:MIN, max:MAX, position:clamp(value), draft:String(clamp(value)),
+  }));
+  // Reset interaction state when the controlled value or bounds change, before
+  // committing a render. DOM scrolling remains an effect of those same props.
+  if(selection.value!==value || selection.min!==MIN || selection.max!==MAX) {
+    setSelection({value,min:MIN,max:MAX,position:clamp(value),draft:String(clamp(value))});
+  }
+  const {position,draft} = selection;
+  const setPosition = (position:number)=>setSelection(current=>({...current,position}));
+  const setDraft = (draft:string)=>setSelection(current=>({...current,draft}));
   const [edge,setEdge] = useState(0);
   useEffect(()=>{const node=viewport.current;if(!node)return;const resize=()=>setEdge(Math.max(0,(node.clientWidth-WIDTH)/2));resize();const observer=new ResizeObserver(resize);observer.observe(node);return ()=>observer.disconnect();},[]);
   const [dragging,setDragging] = useState(false);
@@ -28,7 +37,6 @@ export function NumberPicker({value,onChange,min:MIN,max:MAX,label,unit,secondar
     const node=viewport.current;
     if(node && !drag.current && Math.abs(node.scrollLeft-(clamp(value)-MIN)*WIDTH)>2)
       node.scrollTo({left:(clamp(value)-MIN)*WIDTH,behavior:"instant"});
-    setPosition(clamp(value));setDraft(String(clamp(value)));
   },[value,edge,MIN,MAX]);
   useEffect(()=>()=>clearTimeout(timer.current),[]);
 

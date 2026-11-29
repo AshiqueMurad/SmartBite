@@ -1,6 +1,7 @@
 import {describe,it,expect,vi,beforeEach} from "vitest";
 import {NextRequest} from "next/server";
 import {emptyAccountData} from "../src/lib/account-data";
+import {SAMPLE_FOOD_DIARY} from "../src/lib/sample-data";
 import {createSessionToken,SESSION_COOKIE} from "../src/lib/auth/session";
 const db=vi.hoisted(()=>({
  user:{findUnique:vi.fn(),create:vi.fn()},
@@ -43,6 +44,22 @@ describe("account storage",()=>{
  it("rejects invalid profile values",async()=>{
   const data=emptyAccountData();
   expect((await PUT(req({base:data,data:{...data,onboardingProfile:{age:-1}}}))).status).toBe(400);
+ });
+ it("saves and returns unknown diary nutrients without converting them to zero", async () => {
+  const base = emptyAccountData();
+  const data = { ...base, foodDiary: [{
+   ...SAMPLE_FOOD_DIARY[0], loggedOn: "2026-11-28", fiber: null, sugar: null,
+   ingredients: [
+    { name: "Unresolved ingredient", nameBn: "", quantity: "estimated", calories: null },
+    { name: "Water", nameBn: "", quantity: "1 glass", calories: 0 },
+   ],
+  }] };
+  const response = await PUT(req({base, data}));
+  expect(response.status).toBe(200);
+  expect((await response.json()).data).toEqual(data);
+  expect(db.accountData.create.mock.calls[0][0].data.data).toEqual(data);
+  db.accountData.findUnique.mockResolvedValue({ data, revision: 1 });
+  expect((await (await GET(req())).json()).data).toEqual(data);
  });
  it("rejects legacy shared demo sessions",async()=>{
   db.user.findUnique.mockResolvedValue({id:"shared",email:"demo@smartbite.ai"});

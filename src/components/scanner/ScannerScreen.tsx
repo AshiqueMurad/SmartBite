@@ -24,8 +24,6 @@ import {
   AlertCircle,
   CheckCircle2,
   Info,
-  Gauge,
-  Timer,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DashboardSidebar } from "@/components/dashboard/DashboardSidebar";
@@ -33,9 +31,17 @@ import { useAppStore } from "@/store/useAppStore";
 import { useI18n } from "@/components/providers/AppProvider";
 import { formatNumber } from "@/lib/nutrition";
 import { cn } from "@/lib/utils";
-import { SAMPLE_FOOD_DIARY } from "@/lib/sample-data";
 import { profilePayload } from "@/lib/profile-payload";
-import { foodPhoto } from "@/lib/food-photos";
+import { SCANNER_SAMPLES, ScannerImageInputs, type ScannerImageSelection, type ScannerSampleId } from "@/lib/scanner-image-input";
+import { SamplePhotoPicker } from "./SamplePhotoPicker";
+import { MarketEstimate } from "./MarketEstimate";
+import { MealCoaching } from "./MealCoaching";
+import { MealAssessment } from "./MealAssessment";
+import { ExternalFoodFacts } from "./ExternalFoodFacts";
+import { NutritionEvidence } from "./NutritionEvidence";
+import type { NutritionCalculation } from "@/lib/nutrition-reconciliation";
+import { canLogScan, scanEstimateLabel, scanIngredientCalories, scanNutrientValue } from "@/lib/scan-display";
+import { DietaryPivotRequests, marketIngredientsForTransfer, type PivotRequestMode, type PivotResponse } from "@/lib/dietary-pivot-request";
 
 type ScannerMode = "select" | "meal" | "shopping";
 type AnalysisState = "idle" | "analyzing" | "success" | "error";
@@ -44,17 +50,19 @@ interface AnalysisResult {
   mealName: string;
   portionSize: string;
   confidence: number;
+  confidenceStatus?: "reported" | "unknown";
   totalCalories: number;
   protein: number;
   carbs: number;
   fat: number;
   fiber: number;
   sugar: number;
+  nutritionCalculation?: NutritionCalculation;
   ingredients: { name: string; quantity: string; calories: number }[];
   insights: string[];
   isMenu?: boolean;
-  glycemicImpact?: "low" | "medium" | "high";
-  novaGroup?: number;
+  glycemicImpact?: "low" | "medium" | "high" | null;
+  novaGroup?: number | null;
   dietaryPivot?: {
     orderSwap?: string;
     marketStaples?: string[];
@@ -76,6 +84,11 @@ export function ScannerScreen() {
   const { t } = useI18n();
   const setView = useAppStore((s) => s.setView);
   const [mode, setMode] = useState<ScannerMode>("select");
+  const [selectedSample, setSelectedSample] = useState<ScannerSampleId | null>(null);
+  const openMeal = (sampleId: ScannerSampleId | null = null) => {
+    setSelectedSample(sampleId);
+    setMode("meal");
+  };
 
   return (
     <div className="min-h-screen lg:h-screen bg-[#EEF3F1] flex flex-col lg:overflow-hidden">
@@ -114,7 +127,7 @@ export function ScannerScreen() {
                     title={t("scanner.mode.meal")}
                     desc={t("scanner.mode.meal.desc")}
                     accent="lime"
-                    onClick={() => setMode("meal")}
+                    onClick={() => openMeal()}
                   />
                   <ModeCard
                     icon={ShoppingBasket}
@@ -126,8 +139,8 @@ export function ScannerScreen() {
                   />
                 </div>
 
-                {/* Example scans showcase — real meals the scanner identifies */}
-                <ExampleScans onTry={() => setMode("meal")} />
+                {/* Demo inputs have no precomputed recognition or nutrition results. */}
+                <ExampleScans onTry={openMeal} />
 
               </motion.div>
             )}
@@ -139,7 +152,7 @@ export function ScannerScreen() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -20 }}
               >
-                <MealAnalyzer onBack={() => setMode("select")} />
+                <MealAnalyzer key={selectedSample ?? "upload"} initialSampleId={selectedSample} onBack={() => setMode("select")} />
               </motion.div>
             )}
 
@@ -213,15 +226,19 @@ function ModeCard({
 }
 
 // ===== Meal Analyzer =====
-function MealAnalyzer({ onBack }: { onBack: () => void }) {
-  const { t } = useI18n();
+function MealAnalyzer({ onBack, initialSampleId }: { onBack: () => void; initialSampleId: ScannerSampleId | null }) {
+  const { t, lang } = useI18n();
   const addFood = useAppStore((s) => s.addFood);
   const targets = useAppStore((s) => s.targets);
   const setView = useAppStore((s) => s.setView);
   const user = useAppStore((s) => s.user);
   const onboardingProfile = useAppStore((s) => s.onboardingProfile);
 
-  const [image, setImage] = useState<string | null>(null);
+  const [imageInputs] = useState(() => new ScannerImageInputs());
+  const imageState = React.useSyncExternalStore(imageInputs.subscribe, imageInputs.getSnapshot, imageInputs.getServerSnapshot);
+  const image = imageState.image?.dataUrl ?? null;
+  const demoPhoto = SCANNER_SAMPLES.find(sample => sample.id === imageState.image?.sampleId);
+  const analysisRequest = useRef<AbortController | null>(null);
   const [state, setState] = useState<AnalysisState>("idle");
   const [result, setResult] = useState<AnalysisResult | null>(null);
   const [errorMsg, setErrorMsg] = useState<string>("");
@@ -240,17 +257,26 @@ function MealAnalyzer({ onBack }: { onBack: () => void }) {
     return () => clearInterval(interval);
   }, [state]);
 
-  const handleFile = useCallback((file: File) => {
-    if (!file.type.startsWith("image/")) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      setImage(reader.result as string);
-      setResult(null);
-      setState("idle");
-      setAddedToDiary(false);
+  const selectImage = useCallback((selection: ScannerImageSelection) => {
+    analysisRequest.current?.abort();
+    analysisRequest.current = null;
+    setResult(null);
+    setState("idle");
+    setErrorMsg("");
+    setAddedToDiary(false);
+    void imageInputs.select(selection);
+  }, [imageInputs]);
+
+  React.useEffect(() => {
+    if (initialSampleId) void imageInputs.select({ kind: "sample", sampleId: initialSampleId });
+    return () => {
+      imageInputs.dispose();
+      analysisRequest.current?.abort();
+      analysisRequest.current = null;
     };
-    reader.readAsDataURL(file);
-  }, []);
+  }, [imageInputs, initialSampleId]);
+
+  const handleFile = useCallback((file: File) => selectImage({ kind: "file", file }), [selectImage]);
 
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -260,7 +286,11 @@ function MealAnalyzer({ onBack }: { onBack: () => void }) {
   }, [handleFile]);
 
   const analyze = async () => {
-    if (!image) return;
+    if (!image || imageState.phase !== "ready") return;
+    analysisRequest.current?.abort();
+    const request = new AbortController();
+    analysisRequest.current = request;
+    const timeout = setTimeout(() => request.abort(), 60000);
     setState("analyzing");
     setErrorMsg("");
     setResult(null);
@@ -269,6 +299,7 @@ function MealAnalyzer({ onBack }: { onBack: () => void }) {
     try {
       const res = await fetch("/api/scan-meal", {
         method: "POST",
+        signal: request.signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           image,
@@ -276,19 +307,27 @@ function MealAnalyzer({ onBack }: { onBack: () => void }) {
         }),
       });
       const data = await res.json();
+      if (analysisRequest.current !== request) return;
+      if (request.signal.aborted) throw new Error("The scan took too long. Please retry.");
       if (!res.ok || !data.success) {
         throw new Error(data.error || "Analysis failed");
       }
       setResult(data.result);
       setState("success");
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : t("scanner.error"));
+      if (analysisRequest.current !== request) return;
+      setErrorMsg(request.signal.aborted ? "The scan took too long. Please retry." : err instanceof Error ? err.message : t("scanner.error"));
       setState("error");
+    } finally {
+      clearTimeout(timeout);
+      if (analysisRequest.current === request) analysisRequest.current = null;
     }
   };
 
   const reset = () => {
-    setImage(null);
+    imageInputs.clear();
+    analysisRequest.current?.abort();
+    analysisRequest.current = null;
     setResult(null);
     setState("idle");
     setErrorMsg("");
@@ -296,27 +335,27 @@ function MealAnalyzer({ onBack }: { onBack: () => void }) {
   };
 
   const addToDiary = (mealType: LogSlot) => {
-    if (!result) return;
+    if (!result || !canLogScan(result)) return;
     addFood({
       id: Math.random().toString(36).slice(2),
       mealType,
       name: result.mealName,
       nameBn: result.mealName,
-      description: result.portionSize,
-      descriptionBn: result.portionSize,
+      description: `${result.portionSize} · ${scanEstimateLabel(result.nutritionCalculation)}`,
+      descriptionBn: `${result.portionSize} · ${scanEstimateLabel(result.nutritionCalculation, "bn")}`,
       imageQuery: "scanned",
-      calories: result.totalCalories,
-      protein: result.protein,
-      carbs: result.carbs,
-      fat: result.fat,
-      fiber: result.fiber,
-      sugar: result.sugar,
+      calories: scanNutrientValue(result, "kcal")!,
+      protein: scanNutrientValue(result, "protein")!,
+      carbs: scanNutrientValue(result, "carbs")!,
+      fat: scanNutrientValue(result, "fat")!,
+      fiber: scanNutrientValue(result, "fiber"),
+      sugar: scanNutrientValue(result, "sugar"),
       time: new Date().toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false }),
-      ingredients: result.ingredients.map((ing) => ({
+      ingredients: result.ingredients.map((ing, index) => ({
         name: ing.name,
         nameBn: ing.name,
         quantity: ing.quantity,
-        calories: ing.calories,
+        calories: scanIngredientCalories(result, index),
       })),
     });
     setAddedToDiary(true);
@@ -385,42 +424,13 @@ function MealAnalyzer({ onBack }: { onBack: () => void }) {
               </Button>
             </div>
 
-            <div className="mt-5 pt-4 border-t border-forest/10 flex flex-wrap items-center justify-center gap-2">
-              <span className="text-xs text-forest/50">Or test a sample plate:</span>
-              <button
-                type="button"
-                onClick={() => {
-                  setImage(foodPhoto("rice fish curry"));
-                  setResult(null);
-                  setState("idle");
-                }}
-                className="px-2.5 py-1 rounded-full bg-forest/8 text-xs font-semibold text-forest hover:bg-lime/20 transition-colors"
-              >
-                🐟 Steamed Rice & Fish
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setImage(foodPhoto("paratha dal"));
-                  setResult(null);
-                  setState("idle");
-                }}
-                className="px-2.5 py-1 rounded-full bg-forest/8 text-xs font-semibold text-forest hover:bg-lime/20 transition-colors"
-              >
-                🫓 Roti & Musur Dal
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setImage(foodPhoto("cucumber salad"));
-                  setResult(null);
-                  setState("idle");
-                }}
-                className="px-2.5 py-1 rounded-full bg-forest/8 text-xs font-semibold text-forest hover:bg-lime/20 transition-colors"
-              >
-                🥗 Fresh Salad Plate
-              </button>
-            </div>
+            <SamplePhotoPicker
+              state={imageState}
+              lang={lang}
+              onSelect={sampleId => selectImage({ kind: "sample", sampleId })}
+              onRetry={() => { void imageInputs.retry(); }}
+              onClear={reset}
+            />
             <input
               ref={fileInputRef}
               type="file"
@@ -429,6 +439,7 @@ function MealAnalyzer({ onBack }: { onBack: () => void }) {
               onChange={(e) => {
                 const f = e.target.files?.[0];
                 if (f) handleFile(f);
+                e.currentTarget.value = "";
               }}
             />
             <input
@@ -440,6 +451,7 @@ function MealAnalyzer({ onBack }: { onBack: () => void }) {
               onChange={(e) => {
                 const f = e.target.files?.[0];
                 if (f) handleFile(f);
+                e.currentTarget.value = "";
               }}
             />
           </div>
@@ -449,7 +461,7 @@ function MealAnalyzer({ onBack }: { onBack: () => void }) {
         {image && state !== "analyzing" && (
           <div className="mt-5">
             <div className="relative rounded-2xl overflow-hidden bg-forest/5">
-              <img src={image} alt="Meal preview" className="w-full max-h-80 object-contain" />
+              <img src={image} alt={demoPhoto?.alt ?? "Your selected meal photo"} className="w-full max-h-80 object-contain" />
               <button
                 onClick={reset}
                 className="absolute top-3 right-3 w-9 h-9 rounded-full bg-forest/70 text-white flex items-center justify-center hover:bg-forest"
@@ -458,6 +470,11 @@ function MealAnalyzer({ onBack }: { onBack: () => void }) {
                 <X className="h-4 w-4" />
               </button>
             </div>
+            {demoPhoto && (
+              <p className="mt-2 text-xs text-forest/60">{lang === "bn"
+                ? `ডেমো ছবি: ${demoPhoto.nameBn}। এই ছবির জন্য পুষ্টির ফলাফল আগে থেকে পূরণ করা নেই।`
+                : `Demo input: ${demoPhoto.name}. No nutrition results are prefilled for this photo.`}</p>
+            )}
             {state === "idle" && (
               <div className="mt-4 flex flex-col sm:flex-row gap-2">
                 <Button
@@ -571,7 +588,7 @@ function AnalysisResults({
   onAnalyzeAnother: () => void;
   onGoToDashboard: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const setView = useAppStore((s) => s.setView);
   const [pickingSlot, setPickingSlot] = useState(false);
   // Suggest a meal slot from the time of day; the user still chooses.
@@ -584,55 +601,73 @@ function AnalysisResults({
   const onboardingProfile = useAppStore((s) => s.onboardingProfile);
 
   const [showRagReport, setShowRagReport] = useState(false);
-  const [ragData, setRagData] = useState<any | null>(null);
-  const [loadingRag, setLoadingRag] = useState(false);
+  const requestInput = React.useMemo(() => ({
+    mealName: result.mealName,
+    ingredients: result.ingredients.map((item) => item.name),
+    profile: profilePayload(onboardingProfile, targets),
+    isMenuScan: result.isMenu,
+  }), [result.mealName, result.ingredients, result.isMenu, onboardingProfile, targets]);
+  // A cost belongs to this particular scan, account and profile, even if a later meal has the same name.
+  const requestKey = React.useMemo(
+    () => JSON.stringify({ account: user?.id, result, input: requestInput }),
+    [user?.id, result, requestInput],
+  );
+  const [requests] = useState(() => new DietaryPivotRequests());
+  const [lookup, setLookup] = useState<{
+    key: string;
+    status: "loading" | "ready" | "error";
+    mode: PivotRequestMode;
+    data: PivotResponse | null;
+    error: string | null;
+  } | null>(null);
+  const currentLookup = lookup?.key === requestKey ? lookup : null;
+  const pivotData = currentLookup?.data ?? null;
+  const ragData = pivotData?.mode === "full" ? pivotData : null;
+  const busy = currentLookup?.status === "loading";
+  const loadingRag = busy && currentLookup?.mode === "full";
+  const [transferring, setTransferring] = useState(false);
+  const [transferError, setTransferError] = useState<{ key: string; message: string } | null>(null);
 
-  const handleVisionToMarket = () => {
-    const ingredients = result.ingredients.map((i) => i.name);
-    const staples = result.dietaryPivot?.marketStaples || [];
-    const combined = Array.from(new Set([...ingredients, ...staples]));
-    const finalItems = combined.length > 0 ? combined : [result.mealName];
-    setStagedVisionItems(finalItems);
-    setStagedDietaryPivot(ragData?.pivot || {
-      originalDetectedItem: result.mealName,
-      localizedMarketPivot: {
-        title: "Localized Home-Cooked Nutrient Pivot (Dhaka Market)",
-        description: `Directly transferred from visual scan of ${result.mealName}`,
-        estCostSavingsBdt: null,
-        savingsBasis: "unavailable",
-        excludedIngredients: [],
-        unmatchedIngredients: [],
-      },
-    });
-    setView("shopping");
+  React.useEffect(() => () => requests.cancel(), [requests, requestKey]);
+
+  const loadPivot = async (mode: PivotRequestMode, refresh = false): Promise<PivotResponse | null> => {
+    if (!refresh && mode === "full" && ragData) return ragData;
+    if (!refresh && mode === "market" && pivotData) return pivotData;
+    setLookup({ key: requestKey, status: "loading", mode, data: refresh ? null : pivotData, error: null });
+    try {
+      const data = await requests.request(requestKey, mode, requestInput);
+      if (!data) return null;
+      setLookup({ key: requestKey, status: "ready", mode: data.mode, data, error: null });
+      return data;
+    } catch (error) {
+      setLookup({
+        // A failed preference read or unsupported restriction invalidates earlier guidance too.
+        key: requestKey, status: "error", mode, data: null,
+        error: error instanceof Error ? error.message : mode === "full"
+          ? "Meal guidance is unavailable. Please try again."
+          : "The ingredient estimate is unavailable. Please try again.",
+      });
+      return null;
+    }
   };
 
-  const loadDeepRagReport = async () => {
-    if (ragData) {
-      setShowRagReport((v) => !v);
-      return;
-    }
-    setLoadingRag(true);
+  const handleVisionToMarket = async () => {
+    setTransferring(true);
+    setTransferError(null);
     try {
-      const res = await fetch("/api/dietary-pivot", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mealName: result.mealName,
-          ingredients: result.ingredients.map((i) => i.name),
-          profile: profilePayload(onboardingProfile, targets),
-          isMenuScan: result.isMenu,
-        }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setRagData(data);
-        setShowRagReport(true);
+      // Recheck saved preferences before transferring ingredients to a new plan.
+      const data = await loadPivot("market", true);
+      if (!data) return;
+      const ingredients = marketIngredientsForTransfer(data.pivot);
+      if (!ingredients.length) {
+        setTransferError({ key: requestKey, message: "No eligible ingredients are available to transfer. Review the unmatched or excluded foods above, or try another meal." });
+        return;
       }
-    } catch {
-      // ignore
+      setStagedVisionItems(ingredients);
+      setStagedDietaryPivot(data.pivot);
+      setView("shopping");
     } finally {
-      setLoadingRag(false);
+      setTransferring(false);
     }
   };
 
@@ -641,17 +676,24 @@ function AnalysisResults({
   const carbsGoal = targets?.carbs ?? 250;
   const fatGoal = targets?.fat ?? 70;
 
-  const calPct = (result.totalCalories / dailyCal) * 100;
+  const calories = scanNutrientValue(result, "kcal");
+  const protein = scanNutrientValue(result, "protein");
+  const carbs = scanNutrientValue(result, "carbs");
+  const fat = scanNutrientValue(result, "fat");
+  const fiber = scanNutrientValue(result, "fiber");
+  const calPct = calories === null ? null : (calories / dailyCal) * 100;
+  const canLog = canLogScan(result);
 
   const macroCards = [
-    { label: t("scanner.results.protein"), value: result.protein, unit: "g", icon: Beef, color: "#9DC45C", bg: "bg-protein/10", goalPct: (result.protein / proteinGoal) * 100 },
-    { label: t("scanner.results.carbs"), value: result.carbs, unit: "g", icon: Wheat, color: "#F2D15B", bg: "bg-carb/10", goalPct: (result.carbs / carbsGoal) * 100 },
-    { label: t("scanner.results.fat"), value: result.fat, unit: "g", icon: Droplet, color: "#E77D6D", bg: "bg-fat/10", goalPct: (result.fat / fatGoal) * 100 },
-    { label: t("scanner.results.fiber"), value: result.fiber, unit: "g", icon: Leaf, color: "#65C7E7", bg: "bg-hydration/10", goalPct: 0 },
+    { label: t("scanner.results.protein"), value: protein, unit: "g", icon: Beef, color: "#9DC45C", bg: "bg-protein/10" },
+    { label: t("scanner.results.carbs"), value: carbs, unit: "g", icon: Wheat, color: "#F2D15B", bg: "bg-carb/10" },
+    { label: t("scanner.results.fat"), value: fat, unit: "g", icon: Droplet, color: "#E77D6D", bg: "bg-fat/10" },
+    { label: t("scanner.results.fiber"), value: fiber, unit: "g", icon: Leaf, color: "#65C7E7", bg: "bg-hydration/10" },
   ];
 
-  const confidenceLabel =
-    result.confidence >= 0.8 ? "High" : result.confidence >= 0.6 ? "Medium" : "Low";
+  const confidenceAvailable = result.confidenceStatus !== "unknown" && Number.isFinite(result.confidence);
+  const confidenceLabel = !confidenceAvailable ? (lang === "bn" ? "দেওয়া হয়নি" : "Not reported")
+    : result.confidence >= 0.8 ? "High" : result.confidence >= 0.6 ? "Medium" : "Low";
   const confidenceColor =
     result.confidence >= 0.8 ? "text-protein" : result.confidence >= 0.6 ? "text-carb" : "text-fat";
 
@@ -682,7 +724,7 @@ function AnalysisResults({
               {t("scanner.results.confidence")}
             </div>
             <div className={cn("text-sm font-extrabold", confidenceColor)}>
-              {confidenceLabel} · {Math.round(result.confidence * 100)}%
+              {confidenceLabel}{confidenceAvailable ? ` · ${Math.round(result.confidence * 100)}%` : ""}
             </div>
           </div>
         </div>
@@ -696,15 +738,15 @@ function AnalysisResults({
         <div className="flex items-center gap-6 mb-5">
           <div className="text-center">
             <div className="text-4xl font-bold text-lime tabular-nums">
-              {formatNumber(result.totalCalories)}
+              {calories === null ? "—" : formatNumber(calories)}
             </div>
             <div className="text-xs text-forest/50 mt-1">{t("common.kcal")}</div>
           </div>
           <div className="flex-1 h-2 bg-forest/8 rounded-full overflow-hidden">
-            <div className="h-full bg-gradient-to-r from-lime to-protein rounded-full" style={{ width: `${Math.min(100, calPct)}%` }} />
+            <div className="h-full bg-gradient-to-r from-lime to-protein rounded-full" style={{ width: `${Math.min(100, calPct ?? 0)}%` }} />
           </div>
           <div className="text-right">
-            <div className="text-sm font-bold text-forest tabular-nums">{calPct.toFixed(1)}%</div>
+            <div className="text-sm font-bold text-forest tabular-nums">{calPct === null ? "—" : `${calPct.toFixed(1)}%`}</div>
             <div className="text-[10px] text-forest/50">{t("scanner.results.ofDailyTarget")}</div>
           </div>
         </div>
@@ -719,13 +761,14 @@ function AnalysisResults({
                 </div>
                 <div className="text-xs text-forest/55 mb-0.5">{m.label}</div>
                 <div className="text-lg font-bold text-forest tabular-nums">
-                  {m.value}
+                  {m.value === null ? "—" : m.value}
                   <span className="text-xs text-forest/40 ml-0.5">{m.unit}</span>
                 </div>
               </div>
             );
           })}
         </div>
+        <NutritionEvidence calculation={result.nutritionCalculation} lang={lang} />
       </div>
 
       {/* Vision-to-Market & Dietary Pivot Panel */}
@@ -750,15 +793,15 @@ function AnalysisResults({
                 )}
               </div>
               <h3 className="font-heading text-lg sm:text-xl font-bold text-white mt-0.5">
-                Metabolic Guidance & Localized Dietary Pivot
+                Meal Guidance & Localized Dietary Pivot
               </h3>
             </div>
           </div>
 
-          {/* Clinical RAG button */}
-          <button
-            onClick={loadDeepRagReport}
-            disabled={loadingRag}
+          {/* Full source details remain optional; coaching itself is displayed in the main card. */}
+          {ragData && <button
+            onClick={() => setShowRagReport((visible) => !visible)}
+            disabled={busy || transferring}
             className="self-start sm:self-auto px-3.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/20 text-xs font-semibold text-lime flex items-center gap-1.5 transition-all"
           >
             {loadingRag ? (
@@ -766,103 +809,35 @@ function AnalysisResults({
             ) : (
               <Sparkles className="h-3.5 w-3.5 text-lime" />
             )}
-            {showRagReport ? "Hide Clinical RAG" : "Clinical RAG & Guidelines"}
-          </button>
+            {showRagReport ? "Hide source details" : "View source details"}
+          </button>}
         </div>
 
-        {/* Metabolic Telemetry Row */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 relative z-10">
-          {/* Glycemic Impact */}
-          <div className="bg-white/10 rounded-2xl p-3.5 border border-white/10">
-            <div className="text-[11px] text-white/60 font-semibold mb-1">
-              Estimated Glycemic Impact
-            </div>
-            <div className="flex items-center gap-2">
-              <div
-                className={cn(
-                  "w-2.5 h-2.5 rounded-full",
-                  result.glycemicImpact === "high"
-                    ? "bg-fat"
-                    : result.glycemicImpact === "medium"
-                    ? "bg-carb"
-                    : "bg-protein"
-                )}
-              />
-              <span className="text-sm font-bold text-white capitalize">
-                {result.glycemicImpact || "Moderate"} Glycemic Curve
-              </span>
-            </div>
-            <p className="text-[11px] text-white/70 mt-1">
-              {result.glycemicImpact === "high"
-                ? "Risk of rapid insulin spike; balance with soluble fiber."
-                : "Promotes steady sustained glucose response."}
-            </p>
-          </div>
-
-          {/* NOVA UPF Group */}
-          <div className="bg-white/10 rounded-2xl p-3.5 border border-white/10">
-            <div className="text-[11px] text-white/60 font-semibold mb-1">
-              NOVA Food Processing Level
-            </div>
-            <div className="text-sm font-bold text-white">
-              {result.novaGroup === 4
-                ? "NOVA 4: Ultra-Processed Food"
-                : result.novaGroup === 3
-                ? "NOVA 3: Processed Culinary"
-                : "NOVA 1: Whole Food"}
-            </div>
-            <p className="text-[11px] text-white/70 mt-1">
-              {result.novaGroup === 4
-                ? "Commercial additives / reheated oils flagged."
-                : "Minimally processed nutrient retention."}
-            </p>
-          </div>
-
-          {/* Satiety Index */}
-          <div className="bg-white/10 rounded-2xl p-3.5 border border-white/10">
-            <div className="text-[11px] text-white/60 font-semibold mb-1">
-              Bioavailability & Satiety
-            </div>
-            <div className="text-sm font-bold text-lime">
-              {result.protein >= 25 ? "High Satiety (4+ hrs)" : "Moderate Satiety (2-3 hrs)"}
-            </div>
-            <p className="text-[11px] text-white/70 mt-1">
-              {result.protein}g protein paired with natural fiber.
-            </p>
-          </div>
-        </div>
+        <MealAssessment result={result} lang={lang} />
 
         {/* Actionable Dietary Pivot Section */}
         <div className="bg-white/8 rounded-2xl p-4 border border-white/15 space-y-3 relative z-10">
-          <div className="flex items-start gap-2.5">
-            <span className="text-lg">💡</span>
-            <div className="space-y-1">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-lime">
-                Actionable Dietary Pivot
-              </h4>
-              <p className="text-xs sm:text-sm text-white/90 leading-relaxed">
-                {result.dietaryPivot?.orderSwap ||
-                  "Substitute refined white rice or deep-fried gravies with grilled/tandoori protein and local fresh greens (Palong Shak) to avoid acute insulin peaks."}
-              </p>
-            </div>
-          </div>
+          <MealCoaching
+            response={ragData}
+            loading={loadingRag}
+            busy={busy || transferring}
+            error={currentLookup?.mode === "full" ? currentLookup.error : null}
+            onGenerate={() => loadPivot("full", true)}
+          />
 
           {/* Local Market Alternative */}
-          <div className="border-t border-white/10 pt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div>
-              <div className="text-xs font-bold text-white flex items-center gap-1.5">
-                <span>🛒 Localized Dhaka Market Alternative</span>
-                <span className="text-[10px] text-lime font-mono">~৳165 (Save ~৳280)</span>
-              </div>
-              <p className="text-[11px] text-white/70">
-                Staples: Sonali Chicken, Lal Chaal (Red Rice), Palong Shak, Deshi Dal.
-              </p>
-            </div>
-          </div>
+          <p className="text-xs font-semibold text-lime">Local ingredients for this meal</p>
+          <MarketEstimate
+            market={pivotData?.pivot.localizedMarketPivot ?? null}
+            loading={busy && !pivotData}
+            busy={busy}
+            error={currentLookup?.mode === "market" ? currentLookup.error : null}
+            onEstimate={() => loadPivot("market")}
+          />
         </div>
 
-        {/* Deep Clinical RAG Knowledge Drawer */}
-        {showRagReport && (
+        {/* Retrieved dietary sources and related product records */}
+        {showRagReport && ragData && (
           <motion.div
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: "auto" }}
@@ -871,7 +846,7 @@ function AnalysisResults({
             <div className="flex items-center gap-2">
               <Sparkles className="h-4 w-4 text-lime" />
               <h4 className="text-xs font-bold uppercase tracking-wider text-lime">
-                Clinical RAG Evidence & Guidelines
+                Dietary Sources & Guidelines
               </h4>
             </div>
             <div className="space-y-2 text-xs text-white/80">
@@ -902,12 +877,7 @@ function AnalysisResults({
                   )}
                 </div>
               ))}
-              {ragData?.externalFacts && (
-                <div className="p-2.5 rounded-xl bg-white/5 border border-white/10">
-                  <span className="font-bold text-white">Open Food Facts Verified Database: </span>
-                  Nutri-Score Grade {ragData.externalFacts.nutriscoreGrade || "B"} · Source: {ragData.externalFacts.source}
-                </div>
-              )}
+              <ExternalFoodFacts facts={ragData.externalFacts} lang={lang} />
             </div>
           </motion.div>
         )}
@@ -916,15 +886,17 @@ function AnalysisResults({
         <div className="pt-2 relative z-10">
           <Button
             onClick={handleVisionToMarket}
+            disabled={busy || transferring}
             className="w-full rounded-2xl bg-lime hover:bg-lime/90 text-forest font-extrabold text-sm sm:text-base py-6 shadow-xl flex items-center justify-center gap-2 group transition-all"
           >
-            <ShoppingBasket className="h-5 w-5 text-forest group-hover:scale-110 transition-transform" />
-            <span>Generate Localized Shopping List (Vision-to-Market Loop)</span>
+            {transferring ? <Loader2 className="h-5 w-5 animate-spin" /> : <ShoppingBasket className="h-5 w-5 text-forest group-hover:scale-110 transition-transform" />}
+            <span>{transferring ? "Checking eligible ingredients…" : "Generate Localized Shopping List (Vision-to-Market Loop)"}</span>
             <ArrowRight className="h-4 w-4 text-forest group-hover:translate-x-1 transition-transform" />
           </Button>
           <p className="text-[11px] text-center text-white/60 mt-2">
-            Transfers detected ingredients directly into the Dhaka shopping planner with benchmark BDT price estimates and live stock checks where a retailer page is available.
+            Transfers this meal’s eligible catalog ingredients into the shopping planner, with estimated prices and stock checks where a retailer page is available.
           </p>
+          {transferError?.key === requestKey && <p role="alert" className="mt-2 text-xs text-amber-200">{transferError.message}</p>}
         </div>
       </div>
 
@@ -952,7 +924,7 @@ function AnalysisResults({
                   </div>
                 </div>
                 <div className="text-sm font-bold text-forest tabular-nums flex-shrink-0">
-                  {ing.calories} kcal
+                  {scanIngredientCalories(result, i) ?? "—"} kcal
                 </div>
               </div>
             ))}
@@ -996,28 +968,28 @@ function AnalysisResults({
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
           <ComparisonBar
             label={t("scanner.results.calories")}
-            value={result.totalCalories}
+            value={calories}
             goal={dailyCal}
             unit="kcal"
             color="#A5D52E"
           />
           <ComparisonBar
             label={t("scanner.results.protein")}
-            value={result.protein}
+            value={protein}
             goal={proteinGoal}
             unit="g"
             color="#9DC45C"
           />
           <ComparisonBar
             label={t("scanner.results.carbs")}
-            value={result.carbs}
+            value={carbs}
             goal={carbsGoal}
             unit="g"
             color="#F2D15B"
           />
           <ComparisonBar
             label={t("scanner.results.fat")}
-            value={result.fat}
+            value={fat}
             goal={fatGoal}
             unit="g"
             color="#E77D6D"
@@ -1036,6 +1008,7 @@ function AnalysisResults({
       </div>
 
       {/* Actions */}
+      {!canLog && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-forest/75">{lang === "bn" ? "এই scan-এর প্রধান পুষ্টিমান বা খাওয়া পরিমাণ জানা নেই। খাবার ও portion নিশ্চিত করে আবার scan করুন; অজানা মান শূন্য হিসেবে log করা হবে না।" : "The main nutrition totals or consumed portion are unavailable. Confirm the food and portion and scan again; unknown totals cannot be logged as zero."}</p>}
       <div className="flex flex-col sm:flex-row gap-2.5">
         {addedToDiary ? (
           <div className="flex-1 rounded-full bg-protein/15 border border-protein/30 px-5 py-3 flex items-center justify-center gap-2 text-protein font-semibold">
@@ -1047,6 +1020,7 @@ function AnalysisResults({
             {!pickingSlot ? (
               <Button
                 onClick={() => setPickingSlot(true)}
+                disabled={!canLog}
                 className="w-full rounded-full bg-forest text-white font-semibold hover:bg-forest/90 shadow-md h-12"
               >
                 <BookPlus className="mr-1.5 h-4 w-4" />
@@ -1112,23 +1086,23 @@ function ComparisonBar({
   color,
 }: {
   label: string;
-  value: number;
+  value: number | null;
   goal: number;
   unit: string;
   color: string;
 }) {
-  const pct = Math.min(100, goal > 0 ? (value / goal) * 100 : 0);
+  const pct = value === null ? null : Math.min(100, goal > 0 ? (value / goal) * 100 : 0);
   return (
     <div className="rounded-2xl border border-forest/8 p-3">
       <div className="text-xs text-forest/55 mb-1.5">{label}</div>
       <div className="text-lg font-bold text-forest tabular-nums">
-        {value}
+        {value === null ? "—" : value}
         <span className="text-xs text-forest/40 ml-0.5">/{goal}{unit}</span>
       </div>
       <div className="mt-2 h-1.5 bg-forest/8 rounded-full overflow-hidden">
-        <div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: color }} />
+        <div className="h-full rounded-full" style={{ width: `${pct ?? 0}%`, backgroundColor: color }} />
       </div>
-      <div className="text-[10px] text-forest/40 mt-1">{pct.toFixed(0)}% of daily</div>
+      <div className="text-[10px] text-forest/40 mt-1">{pct === null ? "Amount unknown" : `${pct.toFixed(0)}% of daily`}</div>
     </div>
   );
 }
@@ -1146,7 +1120,7 @@ function ShoppingPlaceholder({ onBack }: { onBack: () => void }) {
         {t("scanner.mode.shopping")}
       </h3>
       <p className="text-sm text-forest/70 max-w-md mx-auto mb-6">
-        Generate a personalized, in-budget grocery shopping list tailored to your health goals, allergies, and scanned meal inspirations with real Dhaka market prices.
+        Generate a personalized, in-budget grocery shopping list tailored to your health goals, allergies, and scanned meal inspirations, with local price estimates and their sources.
       </p>
       <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
         <Button onClick={onBack} variant="outline" className="rounded-full w-full sm:w-auto">
@@ -1201,23 +1175,20 @@ function HowItWorks() {
   );
 }
 
-// ===== Example Scans — showcase of real meals the scanner identifies =====
-const EXAMPLE_SCANS = SAMPLE_FOOD_DIARY.filter((f) =>
-  ["paratha dal", "rice fish curry", "banana", "cucumber salad"].includes(f.imageQuery)
-).slice(0, 4);
-const SCAN_CONFIDENCES = [96, 94, 92, 90];
-
-function ExampleScans({ onTry }: { onTry: () => void }) {
+// ===== Demo input — no recognition confidence or nutrition is prefilled =====
+function ExampleScans({ onTry }: { onTry: (sampleId?: ScannerSampleId | null) => void }) {
   const { t, lang } = useI18n();
   return (
     <section>
       <div className="flex items-center justify-between mb-4">
         <div>
-          <h2 className="font-heading text-lg font-bold text-forest">{t("scanner.examples.title")}</h2>
-          <p className="text-xs text-forest/55 mt-0.5">{t("scanner.examples.subtitle")}</p>
+          <h2 className="font-heading text-lg font-bold text-forest">{lang === "bn" ? "একটি ডেমো ছবি দিয়ে চেষ্টা করুন" : "Try a demo photo"}</h2>
+          <p className="text-xs text-forest/55 mt-0.5">{lang === "bn"
+            ? "ছবিটি বেছে নিন, প্রিভিউ দেখুন, তারপর নতুন বিশ্লেষণ চালান। এখানে পূর্বনির্ধারিত স্ক্যানের ফলাফল নেই।"
+            : "Choose the photo, review its preview, then run a new analysis. These are sample inputs, not previous scan results."}</p>
         </div>
         <Button
-          onClick={onTry}
+          onClick={() => onTry()}
           size="sm"
           className="rounded-full bg-forest text-white hover:bg-forest/90 h-9 text-xs hidden sm:flex"
         >
@@ -1225,64 +1196,37 @@ function ExampleScans({ onTry }: { onTry: () => void }) {
           {t("scanner.takePhoto")}
         </Button>
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {EXAMPLE_SCANS.map((food, i) => {
-          const conf = SCAN_CONFIDENCES[i % SCAN_CONFIDENCES.length];
-          const macros = [
-            { label: "P", value: food.protein, cls: "bg-protein/15 text-protein" },
-            { label: "C", value: food.carbs, cls: "bg-carb/15 text-carb" },
-            { label: "F", value: food.fat, cls: "bg-fat/15 text-fat" },
-          ];
-          return (
+      <div className="grid max-w-lg grid-cols-1 gap-4">
+        {SCANNER_SAMPLES.map(sample => (
             <div
-              key={food.id}
+              key={sample.id}
               className="bg-white rounded-3xl border border-forest/8 overflow-hidden shadow-sm hover:-translate-y-1 hover:shadow-lg transition-all"
             >
-              <div className="relative h-28 bg-forest/5">
+              <div className="relative h-52 bg-forest/5">
                 <img
-                  src={foodPhoto(food.imageQuery)}
-                  alt={food.name}
+                  src={sample.src}
+                  alt={sample.alt}
                   className="w-full h-full object-cover"
                 />
-                <span className="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-white/90 backdrop-blur text-[9px] font-bold text-forest">
-                  {conf}% {t("scanner.examples.confidence")}
-                </span>
                 <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded-full bg-forest/85 text-white text-[9px] font-semibold">
-                  {t("scanner.examples.detected")}
+                  {lang === "bn" ? "ডেমো ছবি" : "Demo input"}
                 </span>
               </div>
               <div className="p-4">
                 <h3 className="text-sm font-bold text-forest truncate">
-                  {lang === "bn" ? food.nameBn : food.name}
+                  {lang === "bn" ? sample.nameBn : sample.name}
                 </h3>
-                <div className="mt-1.5 flex items-baseline gap-1">
-                  <span className="text-2xl font-bold text-forest tabular-nums">{food.calories}</span>
-                  <span className="text-[10px] text-forest/45">{t("scanner.examples.kcal")}</span>
-                  <span className="ml-auto text-[9px] text-forest/40">
-                    {food.ingredients.length} {t("scanner.examples.ingredients")}
-                  </span>
-                </div>
-                <div className="mt-2.5 flex items-center gap-1.5">
-                  {macros.map((m) => (
-                    <span
-                      key={m.label}
-                      className={cn("text-[9px] font-bold px-1.5 py-0.5 rounded-full", m.cls)}
-                    >
-                      {m.label} {m.value}g
-                    </span>
-                  ))}
-                </div>
                 <button
-                  onClick={onTry}
-                  className="mt-3 w-full text-[10px] font-semibold text-forest/70 hover:text-forest flex items-center justify-center gap-1 py-1.5 rounded-lg bg-cream/40 hover:bg-cream/70 transition-colors"
+                  type="button"
+                  onClick={() => onTry(sample.id)}
+                  className="mt-3 flex w-full items-center justify-center gap-1 rounded-lg bg-cream/40 py-2 text-xs font-semibold text-forest/70 transition-colors hover:bg-cream/70 hover:text-forest"
                 >
-                  {t("scanner.examples.tryScan")}
+                  {lang === "bn" ? "ডেমো ছবির প্রিভিউ দেখুন" : "Preview demo photo"}
                   <ArrowRight className="h-3 w-3" />
                 </button>
               </div>
             </div>
-          );
-        })}
+        ))}
       </div>
     </section>
   );

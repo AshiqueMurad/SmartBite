@@ -1,7 +1,7 @@
 /**
  * Live nutrition lookups from public food databases.
  *
- * Order of sources: Nutritics (only when configured; localized data), then USDA FoodData Central
+ * Order of sources: Nutritics (only when configured), then USDA FoodData Central
  * (raw and generic foods), then Open Food Facts (packaged products), then Edamam (only when
  * credentials are configured). Every value keeps
  * its source and fetch time. Results are cached in memory, each request has a timeout, and a
@@ -9,28 +9,10 @@
  */
 
 import { mapNutriticsFoods } from "./data-parsers";
-
-export type NutritionSourceName = "Nutritics" | "USDA FoodData Central" | "Open Food Facts" | "Edamam";
-
-export interface Per100g {
-  kcal: number;
-  protein: number;
-  carbs: number;
-  fat: number;
-  fiber: number;
-  sugar: number;
-  sodiumMg: number | null;
-}
-
-export interface SourcedFood {
-  query: string;
-  matchedName: string;
-  source: NutritionSourceName;
-  sourceRef: string;
-  fetchedAt: string;
-  per100g: Per100g;
-  allergens: string[];
-}
+import { assessFoodMatch, cleanIngredientQuery, isRelevantMatch } from "@/lib/nutrition-identity";
+import type { Per100g, SourcedFood } from "@/lib/nutrition-types";
+export { cleanIngredientQuery, isRelevantMatch } from "@/lib/nutrition-identity";
+export type { NutritionSourceName, Per100g, SourcedFood } from "@/lib/nutrition-types";
 
 const REQUEST_TIMEOUT_MS = 4000;
 const POSITIVE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -39,38 +21,6 @@ const NEGATIVE_TTL_MS = 60 * 60 * 1000;
 const cache = new Map<string, { value: SourcedFood | null; expiresAt: number }>();
 const inflight = new Map<string, Promise<SourcedFood | null>>();
 
-const STOPWORDS = new Set(["raw", "cooked", "fresh", "with", "and", "the", "of", "style", "plain", "boiled"]);
-
-/** Turns a scanned label such as "Cooked rice (white), 200g" into a short search query. */
-export function cleanIngredientQuery(raw: string): string {
-  return raw
-    .replace(/\([^)]*\)/g, " ")
-    .replace(/\d+(\.\d+)?\s*(g|gm|kg|ml|l|pcs|piece|pieces|cup|cups|tbsp|tsp|bowl|plate)\b/gi, " ")
-    .replace(/[^a-zA-Z\s-]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .toLowerCase()
-    .split(" ")
-    .filter(Boolean)
-    .slice(0, 4)
-    .join(" ");
-}
-
-function tokens(text: string): string[] {
-  return text
-    .toLowerCase()
-    .split(/[^a-z]+/)
-    .filter((t) => t.length > 2 && !STOPWORDS.has(t));
-}
-
-/** A database hit only counts if it shares a meaningful word with the query. */
-export function isRelevantMatch(query: string, matchedName: string): boolean {
-  const queryTokens = tokens(query);
-  if (queryTokens.length === 0) return false;
-  const matched = new Set(tokens(matchedName));
-  return queryTokens.some((t) => matched.has(t) || matched.has(t.replace(/s$/, "")));
-}
-
 function toNumber(v: unknown): number | null {
   const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
   return Number.isFinite(n) && n >= 0 ? n : null;
@@ -78,7 +28,20 @@ function toNumber(v: unknown): number | null {
 
 /** Rejects values no real food can have, such as more than 900 kcal per 100 g of a whole food. */
 function isPlausible(p: Per100g): boolean {
-  return p.kcal <= 900 && p.protein + p.carbs + p.fat <= 105;
+  const values = Object.values(p).filter((v): v is number => v !== null);
+  return values.length > 0 && values.every(v => Number.isFinite(v) && v >= 0)
+    && (p.kcal === null || p.kcal <= 900)
+    && [p.protein, p.carbs, p.fat, p.fiber, p.sugar].every(v => v === null || v <= 100)
+    && (p.sodiumMg === null || p.sodiumMg <= 100000)
+    && (p.protein ?? 0) + (p.carbs ?? 0) + (p.fat ?? 0) <= 105;
+}
+
+function usableForCalculation(food: SourcedFood): boolean {
+  return food.identity === "name_match" && food.basis === "per_100g" && assessFoodMatch(food.query, food.matchedName) === "matched";
+}
+
+function preferredMatch(foods: SourcedFood[]): SourcedFood | null {
+  return foods.find(usableForCalculation) ?? foods[0] ?? null;
 }
 
 async function fetchJson(url: string, init?: RequestInit): Promise<any | null> {
@@ -96,7 +59,7 @@ async function fetchJson(url: string, init?: RequestInit): Promise<any | null> {
 }
 
 // USDA FoodData Central nutrient IDs.
-const USDA_NUTRIENT = { kcal: 1008, protein: 1003, fat: 1004, carbs: 1005, fiber: 1079, sugar: 2000, sugarLegacy: 1063, sodium: 1093 };
+const USDA_NUTRIENT = { kcal: 1008, kcalGeneral: 2047, kcalSpecific: 2048, protein: 1003, fat: 1004, carbs: 1005, fiber: 1079, sugar: 2000, sugarLegacy: 1063, sodium: 1093 };
 
 async function lookupUsda(query: string): Promise<SourcedFood | null> {
   const key = process.env.USDA_API_KEY || "DEMO_KEY";
@@ -105,41 +68,48 @@ async function lookupUsda(query: string): Promise<SourcedFood | null> {
     `&query=${encodeURIComponent(query)}&pageSize=5&dataType=${encodeURIComponent("Foundation,SR Legacy")}`;
   const data = await fetchJson(url);
   const foods: any[] = Array.isArray(data?.foods) ? data.foods : [];
+  const matches: SourcedFood[] = [];
 
   for (const food of foods) {
     const name = String(food.description ?? "");
     if (!isRelevantMatch(query, name)) continue;
+    if (!Number.isInteger(Number(food.fdcId)) || Number(food.fdcId) <= 0) continue;
+    if (food.dataType && !["Foundation", "SR Legacy"].includes(food.dataType)) continue;
 
     const nutrients = new Map<number, number>();
-    for (const n of food.foodNutrients ?? []) {
+    for (const n of Array.isArray(food.foodNutrients) ? food.foodNutrients : []) {
       const id = Number(n.nutrientId);
       const value = toNumber(n.value);
-      if (value !== null) nutrients.set(id, value);
+      const expectedUnit = [1008, 2047, 2048].includes(id) ? "kcal" : id === USDA_NUTRIENT.sodium ? "mg" : "g";
+      // A limit-of-quantification zero is not evidence of an exact zero amount.
+      if (value !== null && String(n.unitName ?? "").toLowerCase() === expectedUnit && !(toNumber(n.loq) ?? 0)) nutrients.set(id, value);
     }
 
     const per100g: Per100g = {
-      kcal: nutrients.get(USDA_NUTRIENT.kcal) ?? NaN,
-      protein: nutrients.get(USDA_NUTRIENT.protein) ?? NaN,
-      carbs: nutrients.get(USDA_NUTRIENT.carbs) ?? NaN,
-      fat: nutrients.get(USDA_NUTRIENT.fat) ?? NaN,
-      fiber: nutrients.get(USDA_NUTRIENT.fiber) ?? 0,
-      sugar: nutrients.get(USDA_NUTRIENT.sugar) ?? nutrients.get(USDA_NUTRIENT.sugarLegacy) ?? 0,
+      kcal: nutrients.get(USDA_NUTRIENT.kcalSpecific) ?? nutrients.get(USDA_NUTRIENT.kcalGeneral) ?? nutrients.get(USDA_NUTRIENT.kcal) ?? null,
+      protein: nutrients.get(USDA_NUTRIENT.protein) ?? null,
+      carbs: nutrients.get(USDA_NUTRIENT.carbs) ?? null,
+      fat: nutrients.get(USDA_NUTRIENT.fat) ?? null,
+      fiber: nutrients.get(USDA_NUTRIENT.fiber) ?? null,
+      sugar: nutrients.get(USDA_NUTRIENT.sugar) ?? nutrients.get(USDA_NUTRIENT.sugarLegacy) ?? null,
       sodiumMg: nutrients.get(USDA_NUTRIENT.sodium) ?? null,
     };
-    if (![per100g.kcal, per100g.protein, per100g.carbs, per100g.fat].every(Number.isFinite)) continue;
     if (!isPlausible(per100g)) continue;
 
-    return {
+    matches.push({
       query,
       matchedName: name,
       source: "USDA FoodData Central",
       sourceRef: `fdc:${food.fdcId}`,
+      sourceUrl: `https://fdc.nal.usda.gov/food-details/${food.fdcId}/nutrients`,
       fetchedAt: new Date().toISOString(),
       per100g,
+      basis: "per_100g",
+      identity: "name_match",
       allergens: [],
-    };
+    });
   }
-  return null;
+  return preferredMatch(matches);
 }
 
 async function lookupOpenFoodFacts(query: string): Promise<SourcedFood | null> {
@@ -158,16 +128,14 @@ async function lookupOpenFoodFacts(query: string): Promise<SourcedFood | null> {
     const protein = toNumber(n["proteins_100g"]);
     const carbs = toNumber(n["carbohydrates_100g"]);
     const fat = toNumber(n["fat_100g"]);
-    if (kcal === null || protein === null || carbs === null || fat === null) continue;
-
     const sodiumG = toNumber(n["sodium_100g"]);
     const per100g: Per100g = {
       kcal,
       protein,
       carbs,
       fat,
-      fiber: toNumber(n["fiber_100g"]) ?? 0,
-      sugar: toNumber(n["sugars_100g"]) ?? 0,
+      fiber: toNumber(n["fiber_100g"]),
+      sugar: toNumber(n["sugars_100g"]),
       sodiumMg: sodiumG === null ? null : Math.round(sodiumG * 1000),
     };
     if (!isPlausible(per100g)) continue;
@@ -177,8 +145,12 @@ async function lookupOpenFoodFacts(query: string): Promise<SourcedFood | null> {
       matchedName: name,
       source: "Open Food Facts",
       sourceRef: `off:${p.code ?? "unknown"}`,
+      ...(/^\d+$/.test(String(p.code ?? "")) ? { sourceUrl: `https://world.openfoodfacts.org/product/${p.code}` } : {}),
       fetchedAt: new Date().toISOString(),
       per100g,
+      basis: /^(g|kg)$/i.test(String(p.product_quantity_unit ?? "")) ? "per_100g"
+        : /^(ml|l)$/i.test(String(p.product_quantity_unit ?? "")) ? "per_100ml" : "unknown",
+      identity: "unverified_product",
       allergens: Array.isArray(p.allergens_tags) ? p.allergens_tags.map((t: string) => t.replace(/^en:/, "")) : [],
     };
   }
@@ -200,40 +172,48 @@ async function lookupEdamam(query: string): Promise<SourcedFood | null> {
   if (!totals || !weight || weight <= 0) return null;
 
   const scale = 100 / weight;
-  const q = (key: string): number | null => {
+  const q = (key: string, expectedUnit = "g"): number | null => {
+    if (String(totals[key]?.unit ?? "").toLowerCase() !== expectedUnit) return null;
     const v = toNumber(totals[key]?.quantity);
     return v === null ? null : v * scale;
   };
-  const kcal = q("ENERC_KCAL");
+  const kcal = q("ENERC_KCAL", "kcal");
   const protein = q("PROCNT");
   const carbs = q("CHOCDF");
   const fat = q("FAT");
-  if (kcal === null || protein === null || carbs === null || fat === null) return null;
-
   const per100g: Per100g = {
     kcal,
     protein,
     carbs,
     fat,
-    fiber: (q("FIBTG") ?? 0),
-    sugar: (q("SUGAR") ?? 0),
-    sodiumMg: q("NA"),
+    fiber: q("FIBTG"),
+    sugar: q("SUGAR"),
+    sodiumMg: q("NA", "mg"),
   };
   if (!isPlausible(per100g)) return null;
+  const parsedIngredients = Array.isArray(data.ingredients)
+    ? data.ingredients.flatMap((ingredient: any) => Array.isArray(ingredient?.parsed) ? ingredient.parsed : []) : [];
+  // Some plans omit parsed identity. Echoing the requested query would falsely verify the match.
+  const parsedFood = parsedIngredients.length === 1 ? parsedIngredients[0] : null;
+  const matchedName = typeof parsedFood?.food === "string" ? parsedFood.food
+    : typeof parsedFood?.food?.label === "string" ? parsedFood.food.label
+    : typeof parsedFood?.foodMatch === "string" ? parsedFood.foodMatch : "Unverified ingredient";
 
   return {
     query,
-    matchedName: query,
+    matchedName,
     source: "Edamam",
     sourceRef: `edamam:${query}`,
     fetchedAt: new Date().toISOString(),
     per100g,
+    basis: "per_100g",
+    identity: parsedFood && isRelevantMatch(query, matchedName) ? "name_match" : "unverified",
     allergens: [],
   };
 }
 
 /**
- * Nutritics, the localized database for Bangladesh-relevant foods. Enabled only when both
+ * Configured Nutritics adapter. Enabled only when both
  * NUTRITICS_SEARCH_URL and NUTRITICS_API_KEY are set. The URL is a template with {query} and
  * {key} placeholders, because the account's endpoint and auth scheme come from its own
  * documentation and are not assumed here.
@@ -246,19 +226,22 @@ async function lookupNutritics(query: string): Promise<SourcedFood | null> {
     .replace("{query}", encodeURIComponent(query))
     .replace("{key}", encodeURIComponent(key));
   const data = await fetchJson(url);
+  const matches: SourcedFood[] = [];
   for (const food of mapNutriticsFoods(data)) {
     if (!isRelevantMatch(query, food.name) || !isPlausible(food.per100g)) continue;
-    return {
+    matches.push({
       query,
       matchedName: food.name,
       source: "Nutritics",
       sourceRef: `nutritics:${food.name}`,
       fetchedAt: new Date().toISOString(),
       per100g: food.per100g,
+      basis: "per_100g",
+      identity: "name_match",
       allergens: food.allergens,
-    };
+    });
   }
-  return null;
+  return preferredMatch(matches);
 }
 
 /** Looks up one food. Tries each source in order and returns the first relevant, plausible hit. */
@@ -273,11 +256,13 @@ export async function lookupFood(rawQuery: string): Promise<SourcedFood | null> 
   if (pending) return pending;
 
   const work = (async () => {
-    const value =
-      (await lookupNutritics(query)) ??
-      (await lookupUsda(query)) ??
-      (await lookupOpenFoodFacts(query)) ??
-      (await lookupEdamam(query));
+    let value: SourcedFood | null = null;
+    for (const lookup of [lookupNutritics, lookupUsda, lookupOpenFoodFacts, lookupEdamam]) {
+      const candidate = await lookup(query);
+      if (!candidate) continue;
+      if (!value) value = candidate;
+      if (usableForCalculation(candidate)) { value = candidate; break; }
+    }
     cache.set(query, { value, expiresAt: Date.now() + (value ? POSITIVE_TTL_MS : NEGATIVE_TTL_MS) });
     return value;
   })().finally(() => {

@@ -1,0 +1,271 @@
+{
+  "updated_date": "2026-11-30",
+  "scope": "Cumulative source fixes for SmartBite audit issues 1–10",
+  "vitest": {
+    "command": "vitest run",
+    "passed": 680,
+    "failed": 0,
+    "total": 680,
+    "files": [
+      {
+        "file": "tests/account-data.test.ts",
+        "status": "passed",
+        "tests": 8
+      },
+      {
+        "file": "tests/account-routes.test.ts",
+        "status": "passed",
+        "tests": 6
+      },
+      {
+        "file": "tests/account-sync.test.ts",
+        "status": "passed",
+        "tests": 6
+      },
+      {
+        "file": "tests/analytics.test.ts",
+        "status": "passed",
+        "tests": 8
+      },
+      {
+        "file": "tests/catalog-handoff.test.ts",
+        "status": "passed",
+        "tests": 111
+      },
+      {
+        "file": "tests/catalog-scanner.test.ts",
+        "status": "passed",
+        "tests": 15
+      },
+      {
+        "file": "tests/clip-fallback.test.ts",
+        "status": "passed",
+        "tests": 15
+      },
+      {
+        "file": "tests/data-pipeline.test.ts",
+        "status": "passed",
+        "tests": 17
+      },
+      {
+        "file": "tests/food-preferences-client.test.tsx",
+        "status": "passed",
+        "tests": 16
+      },
+      {
+        "file": "tests/food-preferences-routes.test.ts",
+        "status": "passed",
+        "tests": 28
+      },
+      {
+        "file": "tests/food-preferences.test.ts",
+        "status": "passed",
+        "tests": 31
+      },
+      {
+        "file": "tests/gemini-grocery.test.ts",
+        "status": "passed",
+        "tests": 4
+      },
+      {
+        "file": "tests/grocery-guidelines.test.ts",
+        "status": "passed",
+        "tests": 8
+      },
+      {
+        "file": "tests/grocery-profile-route.test.ts",
+        "status": "passed",
+        "tests": 12
+      },
+      {
+        "file": "tests/grocery-targets.test.ts",
+        "status": "passed",
+        "tests": 3
+      },
+      {
+        "file": "tests/guideline-panel.test.tsx",
+        "status": "passed",
+        "tests": 8
+      },
+      {
+        "file": "tests/market-estimate.test.tsx",
+        "status": "passed",
+        "tests": 22
+      },
+      {
+        "file": "tests/market-pivot-route.test.ts",
+        "status": "passed",
+        "tests": 10
+      },
+      {
+        "file": "tests/meal-coaching.test.tsx",
+        "status": "passed",
+        "tests": 15
+      },
+      {
+        "file": "tests/nutrition-targets.test.ts",
+        "status": "passed",
+        "tests": 78
+      },
+      {
+        "file": "tests/persisted-targets.test.ts",
+        "status": "passed",
+        "tests": 2
+      },
+      {
+        "file": "tests/personalization.test.ts",
+        "status": "passed",
+        "tests": 8
+      },
+      {
+        "file": "tests/pivot-coaching-route.test.ts",
+        "status": "passed",
+        "tests": 19
+      },
+      {
+        "file": "tests/pivot-coaching.test.ts",
+        "status": "passed",
+        "tests": 7
+      },
+      {
+        "file": "tests/pivot.test.ts",
+        "status": "passed",
+        "tests": 9
+      },
+      {
+        "file": "tests/planner.test.ts",
+        "status": "passed",
+        "tests": 12
+      },
+      {
+        "file": "tests/preference-advice.test.ts",
+        "status": "passed",
+        "tests": 18
+      },
+      {
+        "file": "tests/profile-picture.test.ts",
+        "status": "passed",
+        "tests": 6
+      },
+      {
+        "file": "tests/restriction-capabilities.test.ts",
+        "status": "passed",
+        "tests": 71
+      },
+      {
+        "file": "tests/saved-grocery-payload.test.ts",
+        "status": "passed",
+        "tests": 9
+      },
+      {
+        "file": "tests/scan-meal-preferences.test.ts",
+        "status": "passed",
+        "tests": 25
+      },
+      {
+        "file": "tests/security.test.ts",
+        "status": "passed",
+        "tests": 13
+      },
+      {
+        "file": "tests/shopping-goal.test.ts",
+        "status": "passed",
+        "tests": 10
+      },
+      {
+        "file": "tests/shopping-plan.test.ts",
+        "status": "passed",
+        "tests": 28
+      },
+      {
+        "file": "tests/shopping-preference-gates.test.tsx",
+        "status": "passed",
+        "tests": 14
+      },
+      {
+        "file": "tests/stock.test.ts",
+        "status": "passed",
+        "tests": 8
+      }
+    ]
+  },
+  "typescript": {
+    "command": "tsc --noEmit --incremental false",
+    "result": "passed"
+  },
+  "build": {
+    "command": "next build --webpack",
+    "result": "passed",
+    "static_pages_generated": 17,
+    "full_clip_download_wrapper_rerun": false
+  },
+  "changed_file_lint": {
+    "files": 41,
+    "errors": 0,
+    "warnings": 0
+  },
+  "project_lint_findings": [
+    {
+      "file": "scripts/migrate-account-data.cjs",
+      "unchanged_from_input": true,
+      "findings": [
+        {
+          "line": 2,
+          "rule": "@typescript-eslint/no-require-imports",
+          "message": "A `require()` style import is forbidden."
+        }
+      ]
+    },
+    {
+      "file": "src/components/onboarding/NumberPicker.tsx",
+      "unchanged_from_input": true,
+      "findings": [
+        {
+          "line": 19,
+          "rule": "react-hooks/refs",
+          "message": "Error: Cannot access refs during render"
+        },
+        {
+          "line": 31,
+          "rule": "react-hooks/set-state-in-effect",
+          "message": "Error: Calling setState synchronously within an effect can trigger cascading renders"
+        }
+      ]
+    },
+    {
+      "file": "src/components/ui/carousel.tsx",
+      "unchanged_from_input": true,
+      "findings": [
+        {
+          "line": 98,
+          "rule": "react-hooks/set-state-in-effect",
+          "message": "Error: Calling setState synchronously within an effect can trigger cascading renders"
+        }
+      ]
+    },
+    {
+      "file": "src/hooks/use-mobile.ts",
+      "unchanged_from_input": true,
+      "findings": [
+        {
+          "line": 14,
+          "rule": "react-hooks/set-state-in-effect",
+          "message": "Error: Calling setState synchronously within an effect can trigger cascading renders"
+        }
+      ]
+    }
+  ],
+  "deployment": {
+    "vercel_redeployed": false,
+    "live_model_and_database_e2e_verified": false
+  },
+  "capability_limits": [
+    "Validated low-FODMAP planning unavailable",
+    "Diabetes/low-GI management unavailable",
+    "Verified sodium limits unavailable",
+    "Verified free-sugar limits unavailable",
+    "Known catalog/allergen aliases do not certify hidden ingredients or cross-contact"
+  ],
+  "package_json_changed": false,
+  "bun_lock_changed": false
+}

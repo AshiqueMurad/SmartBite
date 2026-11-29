@@ -15,11 +15,11 @@ export interface FoodItem {
   protein: number;
   carbs: number;
   fat: number;
-  fiber: number;
-  sugar: number;
+  fiber: number | null; // null means unknown, not zero
+  sugar: number | null; // total sugar; null means unknown
   time: string; // e.g. "08:30"
   loggedOn?: string; // local day logged, YYYY-MM-DD
-  ingredients: { name: string; nameBn: string; quantity: string; calories: number }[];
+  ingredients: { name: string; nameBn: string; quantity: string; calories: number | null }[];
 }
 
 // Today's logged meals — realistic Bangladeshi breakfast + lunch

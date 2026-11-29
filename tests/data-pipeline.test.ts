@@ -159,21 +159,21 @@ describe("live retailer prices", () => {
     resetHistoricalPriceLoader();
     ensureHistoricalPrices();
 
-    const html = `<script type="application/ld+json">{"@type":"Product","offers":{"price":"350","priceCurrency":"BDT","availability":"InStock"}}</script>`;
-    const url = "https://example.test/miniket";
-    vi.stubGlobal("fetch", async () => new Response(`<h1>Miniket</h1><p>In stock</p>${html}`, { status: 200 }));
+    const url = food("rice_miniket").retailerUrl!;
+    const html = `<script type="application/ld+json">{"@type":"Product","name":"Miniket Rice 5kg","url":"${url}","offers":{"price":"350","priceCurrency":"BDT","availability":"InStock"}}</script>`;
+    vi.stubGlobal("fetch", async () => new Response(`<h1>Miniket Rice 5kg</h1><p>In stock</p>${html}`, { status: 200 }));
     const { getStockInfo } = await import("../src/lib/services/stock-check");
-    await getStockInfo({ ...food("rice_miniket"), id: "rice_live_test", retailerUrl: url });
-    const live = getCachedLivePrice("rice_live_test");
+    await getStockInfo(food("rice_miniket"));
+    const live = getCachedLivePrice("rice_miniket");
     expect(live?.unitPriceBdt).toBe(70);
-    expect(quoteBestPrice({ ...food("rice_miniket"), id: "rice_live_test", retailerUrl: url }, 2).priceSource).toBe("live_retailer");
+    expect(quoteBestPrice(food("rice_miniket"), 2).priceSource).toBe("live_retailer");
     fs.rmSync(dir, { recursive: true, force: true });
     vi.unstubAllGlobals();
   });
 });
 
 describe("Nutritics mapping", () => {
-  it("maps foods with numeric per-100g values and skips incomplete entries", () => {
+  it("maps numeric per-100g values and retains unknown fields in partial entries", () => {
     const foods = mapNutriticsFoods({
       foods: [
         { name: "Red lentil", per100g: { kcal: "340", protein: 24, carbs: 60, fat: 1, sodiumMg: 12 } },
@@ -181,9 +181,11 @@ describe("Nutritics mapping", () => {
         { per100g: { kcal: 1, protein: 1, carbs: 1, fat: 1 } },
       ],
     });
-    expect(foods).toHaveLength(1);
+    expect(foods).toHaveLength(2);
     expect(foods[0].per100g.kcal).toBe(340);
     expect(foods[0].per100g.sodiumMg).toBe(12);
+    expect(foods[0].per100g.sugar).toBeNull();
+    expect(foods[1].per100g.protein).toBeNull();
   });
 });
 

@@ -2,10 +2,13 @@ import { buildBasketContext } from "@/lib/services/basket-context";
 import { NextRequest, NextResponse } from "next/server";
 import { aiGroceryPlannerService, GroceryPlannerInput } from "@/lib/services/ai-grocery";
 import { BANGLADESH_FOOD_CATALOG } from "@/lib/services/bangladesh-food-db";
-import { getStockForCatalog } from "@/lib/services/stock-check";
+import { getInventorySnapshot } from "@/lib/services/stock-check";
 import { ensureHistoricalPrices } from "@/lib/services/price-history";
 import { requireUser } from "@/lib/auth/require-user";
 import { aiRateLimit } from "@/lib/auth/rate-limit";
+import { profileSchema } from "@/lib/account-data";
+import { loadFoodPreferences, PreferencesUnavailableError } from "@/lib/services/food-preferences";
+import { assertSupportedNutritionRequest, nutritionCapabilityErrorPayload, UnsupportedNutritionCapabilityError } from "@/lib/services/nutrition-capabilities";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -31,49 +34,47 @@ export async function POST(req: NextRequest) {
     if (budgetMode === "max" && (!Number.isFinite(budgetLimitBdt) || !budgetLimitBdt || budgetLimitBdt <= 0)) {
       return NextResponse.json({ success: false, error: "Enter a positive total budget in BDT." }, { status: 400 });
     }
-    const profile = body.userContext;
-    if (!profile || !Number.isFinite(Number(profile.age)) || Number(profile.age) <= 0 ||
-        !Number.isFinite(Number(profile.height)) || Number(profile.height) <= 0 ||
-        !Number.isFinite(Number(profile.currentWeight)) || Number(profile.currentWeight) <= 0 ||
-        !profile.gender || !profile.activityLevel) {
-      return NextResponse.json({ success: false, error: "Complete your age, gender, height, weight and activity level in your profile first." }, { status: 400 });
+    const profile = profileSchema.safeParse(body.userContext);
+    if (!profile.success) {
+      return NextResponse.json({ success: false, error: "Complete a valid age, gender, height, current weight, goal weight, activity level and goal in your profile first." }, { status: 400 });
     }
+    // Saved restrictions are authoritative. Client arrays may be stale or
+    // incomplete and must never erase a saved allergy during generation.
+    const preferences = await loadFoodPreferences(auth.userId);
+    assertSupportedNutritionRequest({ preferences, healthGoal: body.healthGoal });
     const input: GroceryPlannerInput = {
       // Identity comes from the session. Any userId the client sends is ignored.
       userId: auth.userId,
-      userContext: {
-        age: Number(body.userContext?.age) || 26,
-        gender: body.userContext?.gender || "male",
-        height: Number(body.userContext?.height) || 172,
-        currentWeight: Number(body.userContext?.currentWeight) || 68,
-        activityLevel: body.userContext?.activityLevel || "moderate",
-      },
+      userContext: profile.data,
       healthGoal: body.healthGoal.trim(),
+      mealContext: typeof body.mealContext === "string" ? body.mealContext.trim().slice(0, 2000) || undefined : undefined,
       durationDays,
       budgetMode,
       budgetLimitBdt,
       foodInspirations: Array.isArray(body.foodInspirations) ? body.foodInspirations : [],
-      preferences: {
-        allergies: Array.isArray(body.preferences?.allergies) ? body.preferences.allergies : [],
-        intolerances: Array.isArray(body.preferences?.intolerances) ? body.preferences.intolerances : [],
-        dietaryRestrictions: Array.isArray(body.preferences?.dietaryRestrictions)
-          ? body.preferences.dietaryRestrictions
-          : ["halal"],
-        dislikedFoods: Array.isArray(body.preferences?.dislikedFoods) ? body.preferences.dislikedFoods : [],
-      },
+      preferences,
     };
 
-    // Live stock for every catalog item with a retailer URL (cached). Out-of-stock items are not planned.
-    const stock = await getStockForCatalog(BANGLADESH_FOOD_CATALOG);
+    // The same scoped feed/page ingestion path is used by HTTP and MCP.
+    const inventory = await getInventorySnapshot(BANGLADESH_FOOD_CATALOG);
+    const stock = inventory.stockByFoodId;
     input.stockByFoodId = Object.fromEntries(Object.entries(stock).map(([id, info]) => [id, info.status]));
+    input.stockInfoByFoodId = stock;
+    input.inventorySummary = inventory.summary;
 
     const result = await aiGroceryPlannerService.generatePlan(input);
 
     return NextResponse.json({
       success: true,
-      data: { ...result, context: await buildBasketContext(result.items, input.healthGoal, stock) },
+      data: { ...result, context: await buildBasketContext(result.items, result.guidelineSupport, stock) },
     });
   } catch (err) {
+    if (err instanceof UnsupportedNutritionCapabilityError) {
+      return NextResponse.json({ success: false, ...nutritionCapabilityErrorPayload(err) }, { status: err.status });
+    }
+    if (err instanceof PreferencesUnavailableError) {
+      return NextResponse.json({ success: false, code: err.code, error: err.message }, { status: err.status });
+    }
     console.error("[api/grocery/generate] error:", err);
     return NextResponse.json(
       { success: false, error: err instanceof Error ? err.message : "Internal grocery planner error" },

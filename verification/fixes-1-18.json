@@ -1,0 +1,423 @@
+{
+  "updated_date": "2026-11-30",
+  "timezone": "Asia/Dhaka",
+  "scope": "Cumulative SmartBite source changes for user-facing audit issues 1–18; clinical and wider live-data limits remain explicit",
+  "vitest": {
+    "command": "vitest run",
+    "passed": 1071,
+    "failed": 0,
+    "total": 1071,
+    "pending": 0,
+    "files": [
+      {
+        "file": "tests/account-data.test.ts",
+        "status": "passed",
+        "tests": 17
+      },
+      {
+        "file": "tests/account-routes.test.ts",
+        "status": "passed",
+        "tests": 7
+      },
+      {
+        "file": "tests/account-sync.test.ts",
+        "status": "passed",
+        "tests": 7
+      },
+      {
+        "file": "tests/analytics.test.ts",
+        "status": "passed",
+        "tests": 8
+      },
+      {
+        "file": "tests/catalog-handoff.test.ts",
+        "status": "passed",
+        "tests": 111
+      },
+      {
+        "file": "tests/catalog-scanner.test.ts",
+        "status": "passed",
+        "tests": 15
+      },
+      {
+        "file": "tests/clip-fallback.test.ts",
+        "status": "passed",
+        "tests": 15
+      },
+      {
+        "file": "tests/data-pipeline.test.ts",
+        "status": "passed",
+        "tests": 17
+      },
+      {
+        "file": "tests/diary-unknown-nutrients.test.tsx",
+        "status": "passed",
+        "tests": 6
+      },
+      {
+        "file": "tests/food-preferences-client.test.tsx",
+        "status": "passed",
+        "tests": 16
+      },
+      {
+        "file": "tests/food-preferences-routes.test.ts",
+        "status": "passed",
+        "tests": 28
+      },
+      {
+        "file": "tests/food-preferences.test.ts",
+        "status": "passed",
+        "tests": 31
+      },
+      {
+        "file": "tests/gemini-grocery.test.ts",
+        "status": "passed",
+        "tests": 4
+      },
+      {
+        "file": "tests/grocery-guidelines.test.ts",
+        "status": "passed",
+        "tests": 8
+      },
+      {
+        "file": "tests/grocery-price-provenance.test.ts",
+        "status": "passed",
+        "tests": 1
+      },
+      {
+        "file": "tests/grocery-profile-route.test.ts",
+        "status": "passed",
+        "tests": 14
+      },
+      {
+        "file": "tests/grocery-targets.test.ts",
+        "status": "passed",
+        "tests": 3
+      },
+      {
+        "file": "tests/guideline-panel.test.tsx",
+        "status": "passed",
+        "tests": 8
+      },
+      {
+        "file": "tests/inventory-coverage.test.tsx",
+        "status": "passed",
+        "tests": 5
+      },
+      {
+        "file": "tests/inventory.test.ts",
+        "status": "passed",
+        "tests": 73
+      },
+      {
+        "file": "tests/market-estimate.test.tsx",
+        "status": "passed",
+        "tests": 22
+      },
+      {
+        "file": "tests/market-pivot-route.test.ts",
+        "status": "passed",
+        "tests": 10
+      },
+      {
+        "file": "tests/meal-assessment.test.tsx",
+        "status": "passed",
+        "tests": 26
+      },
+      {
+        "file": "tests/meal-coaching.test.tsx",
+        "status": "passed",
+        "tests": 15
+      },
+      {
+        "file": "tests/nutrition-reconciliation.test.ts",
+        "status": "passed",
+        "tests": 66
+      },
+      {
+        "file": "tests/nutrition-sources.test.ts",
+        "status": "passed",
+        "tests": 10
+      },
+      {
+        "file": "tests/nutrition-targets.test.ts",
+        "status": "passed",
+        "tests": 78
+      },
+      {
+        "file": "tests/package-optimizer.test.ts",
+        "status": "passed",
+        "tests": 5
+      },
+      {
+        "file": "tests/persisted-targets.test.ts",
+        "status": "passed",
+        "tests": 2
+      },
+      {
+        "file": "tests/personalization.test.ts",
+        "status": "passed",
+        "tests": 8
+      },
+      {
+        "file": "tests/pivot-coaching-route.test.ts",
+        "status": "passed",
+        "tests": 28
+      },
+      {
+        "file": "tests/pivot-coaching.test.ts",
+        "status": "passed",
+        "tests": 7
+      },
+      {
+        "file": "tests/pivot.test.ts",
+        "status": "passed",
+        "tests": 9
+      },
+      {
+        "file": "tests/planner.test.ts",
+        "status": "passed",
+        "tests": 12
+      },
+      {
+        "file": "tests/preference-advice.test.ts",
+        "status": "passed",
+        "tests": 18
+      },
+      {
+        "file": "tests/price-details.test.tsx",
+        "status": "passed",
+        "tests": 16
+      },
+      {
+        "file": "tests/profile-picture.test.ts",
+        "status": "passed",
+        "tests": 6
+      },
+      {
+        "file": "tests/purchase-cost.test.ts",
+        "status": "passed",
+        "tests": 26
+      },
+      {
+        "file": "tests/restriction-capabilities.test.ts",
+        "status": "passed",
+        "tests": 71
+      },
+      {
+        "file": "tests/retailer-availability.test.ts",
+        "status": "passed",
+        "tests": 23
+      },
+      {
+        "file": "tests/saved-grocery-payload.test.ts",
+        "status": "passed",
+        "tests": 11
+      },
+      {
+        "file": "tests/saved-price-boundaries.test.tsx",
+        "status": "passed",
+        "tests": 10
+      },
+      {
+        "file": "tests/scan-display.test.tsx",
+        "status": "passed",
+        "tests": 7
+      },
+      {
+        "file": "tests/scan-meal-nutrition.test.ts",
+        "status": "passed",
+        "tests": 13
+      },
+      {
+        "file": "tests/scan-meal-preferences.test.ts",
+        "status": "passed",
+        "tests": 25
+      },
+      {
+        "file": "tests/scanner-sample-route.test.ts",
+        "status": "passed",
+        "tests": 4
+      },
+      {
+        "file": "tests/scanner-samples.test.tsx",
+        "status": "passed",
+        "tests": 17
+      },
+      {
+        "file": "tests/security.test.ts",
+        "status": "passed",
+        "tests": 13
+      },
+      {
+        "file": "tests/shopping-goal.test.ts",
+        "status": "passed",
+        "tests": 10
+      },
+      {
+        "file": "tests/shopping-plan.test.ts",
+        "status": "passed",
+        "tests": 28
+      },
+      {
+        "file": "tests/shopping-preference-gates.test.tsx",
+        "status": "passed",
+        "tests": 14
+      },
+      {
+        "file": "tests/stock.test.ts",
+        "status": "passed",
+        "tests": 8
+      },
+      {
+        "file": "tests/sugar-guidance.test.ts",
+        "status": "passed",
+        "tests": 53
+      },
+      {
+        "file": "tests/ui-lifecycle.test.tsx",
+        "status": "passed",
+        "tests": 6
+      }
+    ]
+  },
+  "typescript": {
+    "command": "tsc --noEmit --incremental false",
+    "result": "passed"
+  },
+  "build": {
+    "command": "next build --webpack",
+    "result": "passed",
+    "static_pages_generated": 17,
+    "full_clip_download_wrapper_rerun": false
+  },
+  "project_lint": {
+    "command": "eslint .",
+    "files": 228,
+    "errors": 0,
+    "warnings": 0,
+    "result": "passed",
+    "previous_five_findings_resolved": true
+  },
+  "production_http_smoke": {
+    "mode": "local production HTTP; no browser interaction or live provider/database writes",
+    "checks": [
+      {
+        "path": "/",
+        "status": 200,
+        "expected_status": 200,
+        "content_type": "text/html; charset=utf-8",
+        "passed": true
+      },
+      {
+        "path": "/scanner-samples/mixed-food-bowl.jpg",
+        "status": 200,
+        "expected_status": 200,
+        "content_type": "image/jpeg",
+        "passed": true,
+        "source_bytes_match": true
+      },
+      {
+        "path": "/api/grocery/preferences",
+        "status": 401,
+        "expected_status": 401,
+        "content_type": "application/json",
+        "passed": true
+      }
+    ]
+  },
+  "issues_10_to_14": {
+    "10": {
+      "software_boundary": "reverified",
+      "clinical_optimizer_implemented": false,
+      "behavior": "Unavailable controls and explicit 422 responses for unsupported clinical requirements; bounded explanation screening"
+    },
+    "11": {
+      "result": "fixed",
+      "behavior": "Bundled real sample input, shared upload conversion, explicit loading/error/cancellation; no canned analysis results"
+    },
+    "12": {
+      "pipeline": "implemented",
+      "catalog_foods": 52,
+      "verified_product_mappings": 5,
+      "remaining_foods_requiring_real_mappings": 47,
+      "runtime_live_coverage_verified": false,
+      "all_catalog_fixture_is_synthetic": true,
+      "locality": "server-configured, defaults to Dhaka; not inferred per user",
+      "behavior": "Validated source/store/locality/times/pack identity; stale/unknown states; shared trusted HTTP/MCP snapshot"
+    },
+    "13": {
+      "result": "fixed",
+      "behavior": "Source and freshness survive generation, optimization, display, edits and saves; saved stock remains historical after manual price changes"
+    },
+    "14": {
+      "result": "fixed",
+      "behavior": "Complete mixed-pack purchase costs; nutrition from meal allocation; optimizer pack-boundary moves; immutable quotes; validated saved/manual totals"
+    }
+  },
+  "integration_regressions": [
+    "Existing 1200 BDT optimizer success keeps its budget and target assertions",
+    "Single small retailer packs do not hit the mixed-pack dynamic-programming step limit",
+    "Malformed source URLs fail validation without exceptions",
+    "Saved packaged foods cannot bypass whole-pack pricing through unit-rate metadata",
+    "Saved pcs/bunch packs cannot have fractional sizes",
+    "Manual price edits cannot turn saved stock into a fresh check",
+    "Accepted inventory pack prices and precision are compatible with the purchase calculator",
+    "Ambiguous fractions, ranges, comma notation, multipliers, scientific notation and conflicting masses cannot silently become ingredient grams",
+    "Whole egg/yolk, coconut/milk, rice/mixed-dish and boiled/roasted mismatches cannot drive verified source totals",
+    "A partial database subtotal remains distinct from the whole-meal estimate",
+    "Unknown fibre, sugar and ingredient calories survive account HTTP and client synchronization round trips; genuine zero is retained",
+    "Unknown core scan totals and menus are blocked in both the log button and handler",
+    "Model-written sugar-limit, glycemic, fullness, nutrient-absorption and Nutri-Score claims cannot recreate the removed structured metrics in tested cases",
+    "Related product records retain reported grades and source identity without grading the photographed meal"
+  ],
+  "deployment": {
+    "vercel_redeployed": false,
+    "live_model_e2e_verified": false,
+    "production_database_writes_verified": false,
+    "live_retailer_runtime_verified": false,
+    "interactive_browser_e2e_verified": false,
+    "database_schema_changed": false
+  },
+  "capability_limits": [
+    "Validated diabetes/low-GI, sodium, quantified free-sugar and low-FODMAP planning unavailable",
+    "Wider real-time food supply needs an authorized provider feed and genuine mappings",
+    "Retailer stock and price remain observations with expiry; checkout/delivery fees can differ",
+    "Known catalog/allergen aliases do not certify hidden ingredients or cross-contact",
+    "Bounded basket optimization is not a guarantee of global optimality or finding every feasible basket",
+    "Photo identification and all ingredient gram quantities remain estimates, including database-scaled meals",
+    "No Bangladesh Food Composition Table ingestion, measured portion system, recipe yield or retention model was added",
+    "Missing nutrient records stay unknown; generic product search and unknown food state are not verified identities",
+    "Generated-language screening is bounded and does not certify arbitrary medical prose",
+    "Current meal-scan handler requires server Gemini configuration; legacy provider/CLIP helpers are not invoked by that route"
+  ],
+  "package_json_changed": false,
+  "bun_lock_changed": false,
+  "issues_15_to_18": {
+    "15": {
+      "result": "fixed",
+      "behavior": "Primary JSON-LD availability strings, arrays, objects, same-document offer references and aggregate availability; exact product/pack attribution and conservative unknown states retained"
+    },
+    "16": {
+      "result": "fixed_with_explicit_estimation_limits",
+      "behavior": "Per-nutrient database scaling from compatible identity/state/gram basis, complete mixed sums, no subtotal promotion, explicit unknowns, reconciled personalization/display/logging and nullable diary round trips",
+      "mass_is_measured": false,
+      "household_or_volume_conversion_added": false,
+      "verified_complete_recipe_claimed": false
+    },
+    "17": {
+      "result": "fixed",
+      "behavior": "Total sugar is a nullable meal estimate; free sugar remains unknown; no daily free-sugar compliance is inferred from total sugar"
+    },
+    "18": {
+      "result": "fixed_by_removing_unsupported_assessments",
+      "behavior": "Unknown glucose/satiety metrics and confidence stay unknown; bounded shared prose guard; actual product grades only, no default Nutri-Score B",
+      "validated_individual_response_model_added": false,
+      "whole_meal_nutriscore_calculated": false
+    }
+  },
+  "new_test_files_since_previous_delivery": 8,
+  "additional_test_cases_since_previous_delivery": 224,
+  "prisma_schema_changed": false,
+  "challenge_fully_compliant_claimed": false
+}

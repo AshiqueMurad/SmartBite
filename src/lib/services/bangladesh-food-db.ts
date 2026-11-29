@@ -16,12 +16,13 @@ export interface FoodItemDefinition {
   standardUnit: "kg" | "litre" | "pcs" | "bunch";
   packSizes: { size: number; priceBdt: number }[]; // Package options in BDT
   defaultUnitPriceBdt: number; // e.g. BDT per standardUnit
-  // Nutrition per 100g raw edible portion
+  // Planning values per100g edible portion; provenance distinguishes references from estimates.
   caloriesPer100g: number;
   proteinPer100g: number;
   carbsPer100g: number;
   fatPer100g: number;
   fiberPer100g: number;
+  nutritionProvenance?: CatalogNutritionProvenance;
   // Refuse conversion factor: edible portion fraction (0 to 1)
   edibleYield: number; // e.g. 0.65 for whole fish (bones/head removed), 0.88 for eggs (shell)
   /** Retailer product page used for live stock checks. Unset means no stock check. */
@@ -35,7 +36,7 @@ export interface FoodItemDefinition {
   recommendedDaysUsage?: number; // typical shelf life in days
 }
 
-export const BANGLADESH_FOOD_CATALOG: FoodItemDefinition[] = [
+const CATALOG_PLANNING_VALUES: FoodItemDefinition[] = [
   // --- Grains & Staples ---
   {
     id: "rice_miniket",
@@ -95,6 +96,8 @@ export const BANGLADESH_FOOD_CATALOG: FoodItemDefinition[] = [
   },
   {
     id: "atta_whole_wheat",
+    retailerUrl: "https://homefreshbd.com/en/product/whole-wheat-atta-2kg",
+    retailerPackSize: 2,
     genericName: "Whole Wheat Flour (Laal Atta)",
     genericNameBn: "লাল গমের আটা",
     category: "grains",
@@ -279,6 +282,8 @@ export const BANGLADESH_FOOD_CATALOG: FoodItemDefinition[] = [
   // --- Eggs & Dairy ---
   {
     id: "eggs_farm_dozen",
+    retailerUrl: "https://homefreshbd.com/en/product/farm-eggs-12-pcs",
+    retailerPackSize: 12,
     genericName: "Brown Farm Chicken Eggs",
     genericNameBn: "ফার্মের মুরগির লাল ডিম",
     category: "eggs_dairy",
@@ -362,8 +367,6 @@ export const BANGLADESH_FOOD_CATALOG: FoodItemDefinition[] = [
   },
   {
     id: "dal_moong",
-    retailerUrl: "https://homefreshbd.com/en/product/mung-bean-moog-dal-1kg",
-    retailerPackSize: 1,
     genericName: "Yellow Moong Dal (Split)",
     genericNameBn: "মুগ ডাল",
     category: "lentils_legumes",
@@ -600,6 +603,8 @@ export const BANGLADESH_FOOD_CATALOG: FoodItemDefinition[] = [
   // --- Pantry Essentials ---
   {
     id: "oil_mustard",
+    retailerUrl: "https://homefreshbd.com/en/product/organic-mustard-oil-1l",
+    retailerPackSize: 1,
     genericName: "Cold Pressed Mustard Oil (Shorishar Tel)",
     genericNameBn: "খাটি সরিষার তেল",
     category: "pantry_essentials",
@@ -965,3 +970,8 @@ export const BANGLADESH_FOOD_CATALOG: FoodItemDefinition[] = [
     dietaryTags: ["halal", "vegetarian", "vegan"],
   },
 ];
+import { applyCatalogNutritionReference, type CatalogNutritionProvenance } from "@/lib/nutrition-provenance";
+
+
+/** Three reviewed raw-food references override their old approximations; all others stay explicit estimates. */
+export const BANGLADESH_FOOD_CATALOG: FoodItemDefinition[] = CATALOG_PLANNING_VALUES.map(applyCatalogNutritionReference);

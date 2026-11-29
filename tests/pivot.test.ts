@@ -29,10 +29,10 @@ describe("pivot: market basket and savings", () => {
   });
 
   it("computes savings from the real basket cost when a restaurant price is given", () => {
-    const p = pivot({ mealName: "Dal", ingredients: ["dal", "rice"], restaurantPriceBdt: 300 });
+    const p = pivot({ mealName: "Dal", ingredients: ["dal", "rice"], restaurantPriceBdt: 300, restaurantServingComparable: true });
     const m = p.localizedMarketPivot;
     expect(m.savingsBasis).toBe("restaurant_price");
-    expect(m.estCostSavingsBdt).toBe(300 - m.totalEstCostBdt);
+    expect(m.estCostSavingsBdt).toBe(300 - m.totalEstCostBdt!);
   });
 
   it("filters out ingredients the user is allergic to and lists them as excluded", () => {
@@ -68,6 +68,7 @@ describe("pivot: diet and dislike filtering", () => {
   it("lists ingredients the catalog cannot match, with no price", () => {
     const p = pivot({ mealName: "Mystery", ingredients: ["dragonfruit"] });
     expect(p.localizedMarketPivot.unmatchedIngredients).toContain("dragonfruit");
-    expect(p.localizedMarketPivot.totalEstCostBdt).toBe(0);
+    expect(p.localizedMarketPivot.totalEstCostBdt).toBeNull();
+    expect(p.localizedMarketPivot.costCoverage).toBe("unavailable");
   });
 });

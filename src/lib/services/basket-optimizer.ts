@@ -24,6 +24,14 @@ export interface OptimizerConstraints {
   pool: FoodItemDefinition[];
   /** Food-id groups a sensible basket should cover when the pool allows it. */
   coreGroups: Set<string>[];
+  /** Source-backed qualitative food preferences, below budget/targets/user selections in priority. */
+  guidelineGroups?: Set<string>[];
+  /** Static seasonal tags are a preference only, after every existing feasibility check. */
+  seasonalFoodIds?: ReadonlySet<string>;
+  /** Cheapest mode retains cost precedence; seasonality can only break otherwise equal scores. */
+  seasonalCostFirst?: boolean;
+  /** Optional immutable price snapshot for the entire planning request. */
+  quotePrice?: (food: FoodItemDefinition, quantity: number) => { itemTotal: number };
 }
 
 export interface BasketScore {
@@ -38,6 +46,10 @@ export interface BasketScore {
   lockedRemoved: number;
   /** Number of core groups with no representative in the basket. */
   missingCoreGroups: number;
+  /** Applicable guideline food groups that are absent from the candidate basket. */
+  missingGuidelineGroups: number;
+  /** Zero when no applicable seasonal preference exists or an allowed seasonal food is present. */
+  missingSeasonalPreference?: number;
   /** Number of lines too small to be a practical purchase (see isTokenQuantity). */
   tokenLines: number;
 }
@@ -106,7 +118,7 @@ interface LineContribution {
 
 type ContributionCache = Map<string, LineContribution>;
 
-function contributionOf(line: BasketLine, cache: ContributionCache): LineContribution {
+function contributionOf(line: BasketLine, cache: ContributionCache, c: OptimizerConstraints): LineContribution {
   const key = `${line.food.id}|${line.quantity}`;
   const hit = cache.get(key);
   if (hit) return hit;
@@ -114,7 +126,7 @@ function contributionOf(line: BasketLine, cache: ContributionCache): LineContrib
   const value = {
     calories: line.food.caloriesPer100g * factor,
     protein: line.food.proteinPer100g * factor,
-    cost: quoteBestPrice(line.food, line.quantity).itemTotal,
+    cost: (c.quotePrice ?? quoteBestPrice)(line.food, line.quantity).itemTotal,
   };
   cache.set(key, value);
   return value;
@@ -132,7 +144,7 @@ export function evaluateBasket(
   const presentIds = new Set<string>();
 
   for (const line of lines) {
-    const part = contributionOf(line, cache);
+    const part = contributionOf(line, cache, c);
     calories += part.calories;
     protein += part.protein;
     cost += part.cost;
@@ -141,30 +153,34 @@ export function evaluateBasket(
 
   const dailyCalories = calories / c.days;
   const dailyProtein = protein / c.days;
+  const totalCostBdt = Math.round((cost + Number.EPSILON) * 100) / 100;
   const kcalDeviation = Math.abs(dailyCalories - c.targetDailyCalories) / c.targetDailyCalories;
   const proteinDeviation = Math.abs(dailyProtein - c.targetDailyProtein) / c.targetDailyProtein;
 
   return {
     dailyCalories,
     dailyProtein,
-    totalCostBdt: cost,
-    budgetOverBdt: c.budgetLimitBdt !== undefined && cost > c.budgetLimitBdt ? cost - c.budgetLimitBdt : 0,
+    totalCostBdt,
+    budgetOverBdt: c.budgetLimitBdt !== undefined && totalCostBdt > c.budgetLimitBdt ? totalCostBdt - c.budgetLimitBdt : 0,
     targetViolation:
       Math.max(0, kcalDeviation - c.tolerance) + Math.max(0, proteinDeviation - c.tolerance),
     lockedRemoved: [...originalLockedIds].filter((id) => !presentIds.has(id)).length,
     missingCoreGroups: c.coreGroups.filter((group) => ![...group].some((id) => presentIds.has(id))).length,
+    missingGuidelineGroups: (c.guidelineGroups ?? []).filter((group) => ![...group].some((id) => presentIds.has(id))).length,
+    missingSeasonalPreference: c.seasonalFoodIds?.size && ![...c.seasonalFoodIds].some(id => presentIds.has(id)) ? 1 : 0,
     tokenLines: lines.filter((l) => isTokenQuantity(l.food, l.quantity, c.days)).length,
   };
 }
 
-/** Lexicographic priority: budget, targets, user picks, variety, practical quantities, then cost. */
-function priorityKey(s: BasketScore): number[] {
-  return [s.budgetOverBdt, s.targetViolation, s.lockedRemoved, s.missingCoreGroups, s.tokenLines, s.totalCostBdt];
+/** Budget/targets, user picks, cited guidance and practicality always outrank seasonal estimates. */
+function priorityKey(s: BasketScore, seasonalCostFirst = false): number[] {
+  const first = [s.budgetOverBdt, s.targetViolation, s.lockedRemoved, s.missingGuidelineGroups, s.missingCoreGroups, s.tokenLines];
+  return [...first, ...(seasonalCostFirst ? [s.totalCostBdt, s.missingSeasonalPreference ?? 0] : [s.missingSeasonalPreference ?? 0, s.totalCostBdt])];
 }
 
-export function isBetter(a: BasketScore, b: BasketScore): boolean {
-  const ka = priorityKey(a);
-  const kb = priorityKey(b);
+export function isBetter(a: BasketScore, b: BasketScore, seasonalCostFirst = false): boolean {
+  const ka = priorityKey(a, seasonalCostFirst);
+  const kb = priorityKey(b, seasonalCostFirst);
   for (let i = 0; i < ka.length; i++) {
     if (ka[i] < kb[i] - EPS) return true;
     if (ka[i] > kb[i] + EPS) return false;
@@ -177,21 +193,37 @@ interface Candidate {
   move: OptimizerMove | null; // null for quantity adjustments, which are not logged
 }
 
-function neighbours(lines: BasketLine[], c: OptimizerConstraints): Candidate[] {
+/** A smaller meal allocation may cost the same until it crosses a whole-pack boundary. */
+function lowerQuantities(line: BasketLine, c: OptimizerConstraints, cache: ContributionCache): number[] {
+  const step = quantityStep(line.food);
+  const min = minQuantity(line, c.days);
+  const next = snap(line.food, line.quantity - step);
+  if (next < min) return [];
+  const candidates = new Set([next, min]);
+  const currentCost = contributionOf(line, cache, c).cost;
+  for (let value = next; value >= min - EPS; value = snap(line.food, value - step)) {
+    if (contributionOf({ ...line, quantity: value }, cache, c).cost < currentCost - EPS) {
+      candidates.add(value);
+      break;
+    }
+  }
+  return [...candidates];
+}
+
+function neighbours(lines: BasketLine[], c: OptimizerConstraints, cache: ContributionCache): Candidate[] {
   const out: Candidate[] = [];
   const inBasket = new Set(lines.map((l) => l.food.id));
 
   lines.forEach((line, i) => {
     const step = quantityStep(line.food);
     const up = snap(line.food, line.quantity + step);
-    const down = snap(line.food, line.quantity - step);
 
     if (up <= maxQuantity(line.food, c.days)) {
       const next = lines.slice();
       next[i] = { ...line, quantity: up };
       out.push({ lines: next, move: null });
     }
-    if (down >= minQuantity(line, c.days)) {
+    for (const down of lowerQuantities(line, c, cache)) {
       const next = lines.slice();
       next[i] = { ...line, quantity: down };
       out.push({ lines: next, move: null });
@@ -221,21 +253,29 @@ function neighbours(lines: BasketLine[], c: OptimizerConstraints): Candidate[] {
       lines: [...lines, { food, quantity: quantityStep(food), locked: false }],
       move: { kind: "add", foodName: food.genericName },
     });
+    // A seasonal addition must be able to cross the token-quantity barrier without
+    // ever scoring above nutrition, budget or user selections.
+    if (c.seasonalFoodIds?.has(food.id) && food.standardUnit === "kg") {
+      const step = quantityStep(food);
+      const quantity = Math.ceil(Math.max(0.2, 0.07 * c.days) / step) * step;
+      if (quantity > step && quantity <= maxQuantity(food, c.days)) out.push({
+        lines: [...lines, { food, quantity: snap(food, quantity), locked: false }],
+        move: { kind: "add", foodName: food.genericName },
+      });
+    }
   }
 
   return out;
 }
 
 /** One step out of a line and one step into another line or a new pool food. */
-function transfers(lines: BasketLine[], c: OptimizerConstraints): Candidate[] {
+function transfers(lines: BasketLine[], c: OptimizerConstraints, cache: ContributionCache): Candidate[] {
   const out: Candidate[] = [];
   const inBasket = new Set(lines.map((l) => l.food.id));
 
   lines.forEach((from, i) => {
-    const fromStep = quantityStep(from.food);
-    const fromQty = snap(from.food, from.quantity - fromStep);
-    if (fromQty < minQuantity(from, c.days)) return; // dropping the line is covered by the remove move
     const fromName = from.food.genericName;
+    for (const fromQty of lowerQuantities(from, c, cache)) {
 
     lines.forEach((to, j) => {
       if (i === j) return;
@@ -256,6 +296,7 @@ function transfers(lines: BasketLine[], c: OptimizerConstraints): Candidate[] {
         lines: next,
         move: { kind: "add", foodName: food.genericName, replacedName: fromName },
       });
+    }
     }
   });
 
@@ -281,9 +322,9 @@ export function optimizeBasket(initial: BasketLine[], c: OptimizerConstraints): 
     let best: Candidate | null = null;
     let bestScore = currentScore;
 
-    for (const cand of [...neighbours(current, c), ...transfers(current, c)]) {
+    for (const cand of [...neighbours(current, c, cache), ...transfers(current, c, cache)]) {
       const score = evaluateBasket(cand.lines, c, originalLockedIds, cache);
-      if (isBetter(score, bestScore)) {
+      if (isBetter(score, bestScore, c.seasonalCostFirst)) {
         best = cand;
         bestScore = score;
       }
@@ -306,7 +347,7 @@ export function optimizeBasketMultiStart(starts: BasketLine[][], c: OptimizerCon
   let best: OptimizerResult | null = null;
   for (const start of starts) {
     const result = optimizeBasket(start, c);
-    if (!best || isBetter(result.score, best.score)) best = result;
+    if (!best || isBetter(result.score, best.score, c.seasonalCostFirst)) best = result;
   }
   if (!best) throw new Error("optimizeBasketMultiStart requires at least one start");
   return best;

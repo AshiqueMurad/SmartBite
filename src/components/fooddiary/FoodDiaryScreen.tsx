@@ -95,9 +95,10 @@ export function FoodDiaryScreen() {
           p: a.p + f.protein,
           c: a.c + f.carbs,
           fat: a.fat + f.fat,
-          fib: a.fib + (f.fiber || 0),
+          fib: a.fib + (f.fiber ?? 0),
+          unknownFiber: a.unknownFiber + (f.fiber == null ? 1 : 0),
         }),
-        { cal: 0, p: 0, c: 0, fat: 0, fib: 0 }
+        { cal: 0, p: 0, c: 0, fat: 0, fib: 0, unknownFiber: 0 }
       ),
     [dayEntries]
   );
@@ -130,10 +131,10 @@ export function FoodDiaryScreen() {
         : "You've reached your protein goal for this day. Keep the rest of your meals balanced.";
 
   const macroBars = [
-    { label: t("dash.protein.title"), value: totals.p, goal: proteinGoal, color: "#1E4D3B", icon: Beef },
-    { label: t("dash.carbs.title"), value: totals.c, goal: carbGoal, color: "#D4A843", icon: Wheat },
-    { label: t("dash.fat.title"), value: totals.fat, goal: fatGoal, color: "#E06D53", icon: Droplet },
-    { label: "Fiber", value: totals.fib, goal: 30, color: "#5BB8E8", icon: Leaf },
+    { label: t("dash.protein.title"), value: totals.p, goal: proteinGoal, color: "#1E4D3B", icon: Beef, unknownEntries: 0 },
+    { label: t("dash.carbs.title"), value: totals.c, goal: carbGoal, color: "#D4A843", icon: Wheat, unknownEntries: 0 },
+    { label: t("dash.fat.title"), value: totals.fat, goal: fatGoal, color: "#E06D53", icon: Droplet, unknownEntries: 0 },
+    { label: lang === "bn" ? "ফাইবার" : "Fiber", value: totals.fib, goal: 30, color: "#5BB8E8", icon: Leaf, unknownEntries: totals.unknownFiber },
   ];
 
 
@@ -332,6 +333,13 @@ export function FoodDiaryScreen() {
                 {macroBars.map((m) => {
                   const Icon = m.icon;
                   const pct = Math.min(100, (m.value / m.goal) * 100);
+                  const incomplete = m.unknownEntries > 0;
+                  const allUnknown = incomplete && m.unknownEntries === dayEntries.length;
+                  const valueLabel = allUnknown
+                    ? (lang === "bn" ? "অজানা" : "Unknown")
+                    : incomplete
+                      ? (lang === "bn" ? `আংশিক: ${formatNumber(m.value)} গ্রাম জানা আছে` : `Partial: ${formatNumber(m.value)} g known`)
+                      : `${m.value}/${m.goal}${t("common.grams")}`;
                   return (
                     <div key={m.label}>
                       <div className="flex items-center justify-between mb-1">
@@ -339,11 +347,19 @@ export function FoodDiaryScreen() {
                           <Icon className="h-3.5 w-3.5" style={{ color: m.color }} />
                           {m.label}
                         </span>
-                        <span className="text-xs text-[#4A5A55] tabular-nums">{m.value}/{m.goal}{t("common.grams")}</span>
+                        <span className="text-xs text-[#4A5A55] tabular-nums">{valueLabel}</span>
                       </div>
-                      <div className="h-2 rounded-full bg-[#EEF1EE] overflow-hidden">
-                        <div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: m.color }} />
-                      </div>
+                      {incomplete ? (
+                        <p className="text-[10px] text-[#4A5A55] leading-relaxed">
+                          {lang === "bn"
+                            ? `${dayEntries.length}টি খাবারের মধ্যে ${m.unknownEntries}টির ফাইবার অজানা। দিনের মোট পরিমাণ অসম্পূর্ণ।`
+                            : `Fiber is unknown for ${m.unknownEntries} of ${dayEntries.length} logged meals. The daily total is incomplete.`}
+                        </p>
+                      ) : (
+                        <div className="h-2 rounded-full bg-[#EEF1EE] overflow-hidden" role="progressbar" aria-label={m.label} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+                          <div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: m.color }} />
+                        </div>
+                      )}
                     </div>
                   );
                 })}

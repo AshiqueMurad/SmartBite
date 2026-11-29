@@ -75,7 +75,7 @@ model SavedGroceryList {
   dailyProtein    Float
   dailyCarbs      Float
   dailyFat        Float
-  rawItemsJson    String // JSON array of GroceryPlanItem
+  rawItemsJson    String // Legacy item array or versioned basket envelope with guideline review
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 

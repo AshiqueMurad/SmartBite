@@ -1,5 +1,5 @@
-import { db } from "@/lib/db";
 import { GOAL_LABELS, type ProfilePayload } from "@/lib/profile-payload";
+import { loadFoodPreferences } from "./food-preferences";
 
 export interface UserContext {
   profile: ProfilePayload | null;
@@ -9,41 +9,18 @@ export interface UserContext {
   dislikedFoods: string[];
 }
 
-function parseList(raw?: string | null): string[] {
-  try {
-    const v = JSON.parse(raw || "[]");
-    return Array.isArray(v) ? v.map(String).filter(Boolean) : [];
-  } catch {
-    return [];
-  }
-}
-
 /** Loads the user's saved food preferences from the database and combines them with the client profile. */
 export async function loadUserContext(
-  userId?: string,
+  userId: string,
   profile?: ProfilePayload | null
 ): Promise<UserContext> {
-  let prefs: {
-    allergies: string;
-    intolerances: string;
-    dietaryRestrictions: string;
-    dislikedFoods: string;
-  } | null = null;
-
-  if (userId) {
-    try {
-      prefs = await db.userFoodPreference.findUnique({ where: { userId } });
-    } catch (err) {
-      console.warn("[user-context] could not load preferences:", err);
-    }
-  }
-
+  const prefs = await loadFoodPreferences(userId);
   return {
     profile: profile ?? null,
-    allergies: parseList(prefs?.allergies),
-    intolerances: parseList(prefs?.intolerances),
-    dietaryRestrictions: parseList(prefs?.dietaryRestrictions),
-    dislikedFoods: parseList(prefs?.dislikedFoods),
+    allergies: prefs.allergies,
+    intolerances: prefs.intolerances,
+    dietaryRestrictions: prefs.dietaryRestrictions,
+    dislikedFoods: prefs.dislikedFoods,
   };
 }
 
