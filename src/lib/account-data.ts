@@ -13,6 +13,7 @@ export const profileSchema = z.object({
   goal: z.enum(["lose","maintain","gain","muscle","overall"]),
 });
 export const accountDataSchema = z.object({
+  profilePicture: z.string().max(150000).regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/).nullable().default(null),
   onboardingProfile: profileSchema.nullable(),
   foodDiary: z.array(z.object({
     id: z.string().min(1).max(150),
@@ -28,7 +29,7 @@ export const accountDataSchema = z.object({
 });
 export type AccountData = z.infer<typeof accountDataSchema>;
 export const emptyAccountData = (): AccountData => ({
-  onboardingProfile: null, foodDiary: [], weightLog: [], tasks: [], reminders: [],
+  profilePicture: null, onboardingProfile: null, foodDiary: [], weightLog: [], tasks: [], reminders: [],
 });
 const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -55,6 +56,7 @@ export function mergeAccountData(base: AccountData, local: AccountData, remote: 
     }
   }
   return {
+    profilePicture: (local.profilePicture ?? null) !== (base.profilePicture ?? null) ? (local.profilePicture ?? null) : (remote.profilePicture ?? null),
     onboardingProfile: profile,
     foodDiary: mergeRows(base.foodDiary, local.foodDiary, remote.foodDiary, x => x.id),
     weightLog: mergeRows(base.weightLog, local.weightLog, remote.weightLog, x => x.date).sort((a,b) => a.date.localeCompare(b.date)),

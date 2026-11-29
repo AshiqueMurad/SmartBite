@@ -71,6 +71,8 @@ export interface AppState {
   signUp: (name: string, email: string, password: string) => Promise<void>;
   signInDemo: () => Promise<void>;
   signOut: () => Promise<void>;
+  profilePicture: string | null;
+  setProfilePicture: (picture: string | null) => void;
   syncBase: AccountData | null;
   syncReady: boolean;
   syncError: string | null;
@@ -145,7 +147,7 @@ function applyUser(set: StoreSet, get: StoreGet, u: User) {
     lastUserId: u.id,
     syncReady:false,
     ...(switching
-      ? { foodDiary: [], weightLog: [], onboardingProfile: null, targets: null, tasks: [], reminders: [], streak:0, syncBase:null, syncError:null, stagedVisionItems: null, stagedDietaryPivot: null }
+      ? { profilePicture:null, foodDiary: [], weightLog: [], onboardingProfile: null, targets: null, tasks: [], reminders: [], streak:0, syncBase:null, syncError:null, stagedVisionItems: null, stagedDietaryPivot: null }
       : {}),
   });
 }
@@ -175,6 +177,8 @@ export const useAppStore = create<AppState>()(
       user: null,
       isAuthed: false,
       lastUserId: null,
+      profilePicture:null,
+      setProfilePicture: (profilePicture) => set({profilePicture}),
       syncBase:null, syncReady:false, syncError:null,
       signIn: async (email, password) => {
         if (get().isAuthed) { if (!get().syncReady) await loadAccountData(); await syncAccountData(); }
@@ -361,6 +365,7 @@ export const useAppStore = create<AppState>()(
         isAuthed: state.isAuthed,
         lastUserId: state.lastUserId,
         syncBase:state.syncBase,
+        profilePicture:state.profilePicture,
         onboardingProfile: state.onboardingProfile,
         targets: state.targets,
         foodDiary: state.foodDiary,
@@ -379,6 +384,7 @@ let loading: Promise<void> | null = null;
 
 function snapshot(s: AppState): AccountData {
   return {
+    profilePicture:s.profilePicture ?? null,
     onboardingProfile:s.onboardingProfile,
     foodDiary:s.foodDiary.map(f=>({...f, loggedOn:f.loggedOn ?? dayKey()})),
     weightLog:s.weightLog, tasks:s.tasks, reminders:s.reminders,
@@ -455,7 +461,7 @@ export function startAccountSync() {
   };
   const unsubscribe=useAppStore.subscribe((state,previous)=>{
     if (state.syncReady && state.isAuthed && (
-      state.onboardingProfile!==previous.onboardingProfile || state.foodDiary!==previous.foodDiary ||
+      state.profilePicture!==previous.profilePicture || state.onboardingProfile!==previous.onboardingProfile || state.foodDiary!==previous.foodDiary ||
       state.weightLog!==previous.weightLog || state.tasks!==previous.tasks || state.reminders!==previous.reminders
     )) {
       clearTimeout(timer);

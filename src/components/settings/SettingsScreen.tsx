@@ -1,5 +1,6 @@
 "use client";
 
+import { ProfilePictureEditor } from "@/components/settings/ProfilePictureEditor";
 import React, { useState } from "react";
 import {
   ArrowLeft,
@@ -195,9 +196,7 @@ function ProfileSection({ user, memberSince, targets }: any) {
     <div>
       <SectionHeader title={t("settings.profile")} />
       <div className="flex items-center gap-4 mb-6">
-        <div className="w-16 h-16 rounded-full bg-lime flex items-center justify-center font-bold text-forest text-xl">
-          {user?.fullName?.charAt(0)?.toUpperCase() ?? "U"}
-        </div>
+        <ProfilePictureEditor name={user?.fullName ?? "User"} />
         <div>
           <div className="font-heading text-lg font-bold text-forest">{user?.fullName ?? "User"}</div>
           <div className="text-sm text-forest/55 flex items-center gap-1.5 mt-0.5">

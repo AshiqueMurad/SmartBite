@@ -41,6 +41,7 @@ export function DashboardSidebar({ activeView = "dashboard" }: { activeView?: Vi
   const setLang = useAppStore((s) => s.setLang);
   const signOut = useAppStore((s) => s.signOut);
   const user = useAppStore((s) => s.user);
+  const profilePicture = useAppStore((s) => s.profilePicture);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [logoutError,setLogoutError] = useState("");
@@ -68,7 +69,9 @@ export function DashboardSidebar({ activeView = "dashboard" }: { activeView?: Vi
         {/* Coral outer ring + white inner ring circular avatar */}
         <div className="w-20 h-20 rounded-full p-[3px] border-2 border-[#E06D53] flex items-center justify-center shadow-md">
           <div className="w-full h-full rounded-full border-[3px] border-white overflow-hidden bg-[#162623] flex items-center justify-center">
-            {user?.fullName ? (
+            {profilePicture ? (
+              <img src={profilePicture} alt="Profile picture" className="w-full h-full object-cover" />
+            ) : user?.fullName ? (
               <span className="font-jakarta font-extrabold text-white text-xl">
                 {user.fullName.charAt(0).toUpperCase()}
               </span>
