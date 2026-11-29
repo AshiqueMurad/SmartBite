@@ -1,4 +1,5 @@
 "use client";
+import { NumberPicker } from "./NumberPicker";
 
 import { AgePicker } from "./AgePicker";
 import React, { useState } from "react";
@@ -324,32 +325,9 @@ function StepAge({ profile, updateProfile }: any) {
 function StepHeight({ profile, updateProfile }: any) {
   const { t } = useI18n();
   const height = profile?.height ?? 170;
-  const feet = Math.floor(height / 30.48);
-  const inches = Math.round((height / 2.54) % 12);
   return (
     <StepShell heading={t("on.step3.heading")} question={t("on.step3.question")}>
-      <div className="bg-white rounded-3xl border border-forest/10 p-8 text-center">
-        <div className="text-5xl font-bold text-forest font-heading tabular-nums">
-          {height}
-          <span className="text-xl text-forest/50 font-medium ml-1">cm</span>
-        </div>
-        <div className="text-sm text-forest/50 mt-2">
-          ≈ {feet}′ {inches}″
-        </div>
-        <input
-          type="range"
-          min={120}
-          max={220}
-          value={height}
-          onChange={(e) => updateProfile({ height: Number(e.target.value) })}
-          className="w-full mt-6"
-          style={{ accentColor: "#A5D52E" }}
-        />
-        <div className="flex justify-between text-xs text-forest/40 mt-1">
-          <span>120 cm</span>
-          <span>220 cm</span>
-        </div>
-      </div>
+      <NumberPicker value={height} onChange={(height) => updateProfile({ height })} min={120} max={220} label={t("on.step3.question")} unit="cm" secondary={`${Math.floor(Math.round(height / 2.54) / 12)} ft ${Math.round(height / 2.54) % 12} in`} />
     </StepShell>
   );
 }
@@ -361,26 +339,7 @@ function StepWeight({ profile, updateProfile }: any) {
   const lbs = Math.round(weight * 2.205);
   return (
     <StepShell heading={t("on.step4.heading")} question={t("on.step4.question")}>
-      <div className="bg-white rounded-3xl border border-forest/10 p-8 text-center">
-        <div className="text-5xl font-bold text-forest font-heading tabular-nums">
-          {weight}
-          <span className="text-xl text-forest/50 font-medium ml-1">kg</span>
-        </div>
-        <div className="text-sm text-forest/50 mt-2">≈ {lbs} lbs</div>
-        <input
-          type="range"
-          min={30}
-          max={180}
-          value={weight}
-          onChange={(e) => updateProfile({ currentWeight: Number(e.target.value) })}
-          className="w-full mt-6"
-          style={{ accentColor: "#A5D52E" }}
-        />
-        <div className="flex justify-between text-xs text-forest/40 mt-1">
-          <span>30 kg</span>
-          <span>180 kg</span>
-        </div>
-      </div>
+      <NumberPicker value={weight} onChange={(currentWeight) => updateProfile({ currentWeight })} min={30} max={180} label={t("on.step4.question")} unit="kg" secondary={`≈ ${lbs} lbs`} />
     </StepShell>
   );
 }
@@ -449,21 +408,8 @@ function StepGoalWeight({ profile, updateProfile }: any) {
         )}
       </div>
 
-      <div className="bg-white rounded-3xl border border-forest/10 p-6 text-center">
-        <div className="text-4xl font-bold text-forest font-heading tabular-nums">
-          {goal}
-          <span className="text-lg text-forest/50 font-medium ml-1">kg</span>
-        </div>
-        <div className="text-sm text-forest/50 mt-1">≈ {lbs} lbs</div>
-        <input
-          type="range"
-          min={Math.max(30, current - 40)}
-          max={Math.min(180, current + 40)}
-          value={goal}
-          onChange={(e) => updateProfile({ goalWeight: Number(e.target.value) })}
-          className="w-full mt-5"
-          style={{ accentColor: "#A5D52E" }}
-        />
+      <div className="text-center">
+        <NumberPicker value={goal} onChange={(goalWeight) => updateProfile({ goalWeight })} min={Math.max(30, current - 40)} max={Math.min(180, current + 40)} label={t("on.step6.target")} unit="kg" secondary={`≈ ${lbs} lbs`} />
         <button
           onClick={() => updateProfile({ goalWeight: current })}
           className={cn(
