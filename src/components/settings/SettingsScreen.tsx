@@ -195,7 +195,7 @@ function ProfileSection({ user, memberSince, targets }: any) {
   return (
     <div>
       <SectionHeader title={t("settings.profile")} />
-      <div className="flex items-center gap-4 mb-6">
+      <div className="flex flex-wrap items-start gap-4 mb-6">
         <ProfilePictureEditor name={user?.fullName ?? "User"} />
         <div>
           <div className="font-heading text-lg font-bold text-forest">{user?.fullName ?? "User"}</div>
