@@ -991,7 +991,7 @@ export function ShoppingScreen() {
                                   -
                                 </button>
                                 <span className="px-2 text-xs font-bold text-[#1E4D3B] tabular-nums">
-                                  {item.quantity} {item.unit}
+                                  {Number(item.quantity.toFixed(2))} {item.unit}
                                 </span>
                                 <button
                                   type="button"
