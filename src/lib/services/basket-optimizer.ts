@@ -28,6 +28,7 @@ export interface OptimizerConstraints {
   coreGroups: Set<string>[];
   minimizeCost?: boolean;
   preferredIds?: Set<string>;
+  useBudgetForVariety?: boolean;
 }
 
 export interface BasketScore {
@@ -48,6 +49,8 @@ export interface BasketScore {
   tokenLines: number;
   preferredRemoved?: number;
   costObjective?: number;
+  varietyGap?: number;
+  budgetUseGap?: number;
 }
 
 export interface OptimizerMove {
@@ -80,7 +83,7 @@ function maxQuantity(food: FoodItemDefinition, days: number): number {
   else if (food.standardUnit === "kg") perDay = food.category === "lentils_legumes" ? 0.12 : food.category === "grains" ? 0.45 : food.category === "pantry_essentials" ? 0.1 : 0.4;
   else if (food.standardUnit === "litre") perDay = food.id.startsWith("oil_") ? 0.04 : 0.5;
   else perDay = 1.5;
-  return Math.max(step, Math.floor((perDay * days) / step) * step);
+  return Math.round(Math.max(step, Math.floor((perDay * days + EPS) / step) * step) * 1000) / 1000;
 }
 
 /**
@@ -93,7 +96,7 @@ export function practicalMinimum(food: FoodItemDefinition, days: number): number
     : food.standardUnit === "bunch" ? Math.max(1, Math.ceil(days * 0.25))
     : food.standardUnit === "litre" ? (food.id.startsWith("oil_") ? days * 0.015 : days * 0.1)
     : food.category === "pantry_essentials" ? days * 0.02 : Math.max(0.2, days * 0.07);
-  return Math.ceil((raw - EPS) / step) * step;
+  return Math.round(Math.ceil((raw - EPS) / step) * step * 1000) / 1000;
 }
 export function isTokenQuantity(food: FoodItemDefinition, quantity: number, days: number): boolean {
   return quantity < practicalMinimum(food, days) - EPS;
@@ -163,7 +166,17 @@ export function evaluateBasket(
   const kcalDeviation = Math.abs(dailyCalories - c.targetDailyCalories) / c.targetDailyCalories;
   const proteinDeviation = Math.abs(dailyProtein - c.targetDailyProtein) / c.targetDailyProtein;
 
+  const usable = lines.filter(l => practicalIds.has(l.food.id));
+  const dailyBudget = (c.budgetLimitBdt ?? 0) / c.days;
+  const categoryCount = (categories: string[]) => new Set(usable.filter(l => categories.includes(l.food.category)).map(l=>l.food.id)).size;
+  // Variety grows with available spending, but never outranks the hard budget or macro balance.
+  const varietyGap = c.useBudgetForVariety ? 
+    Math.max(0, Math.min(dailyBudget >= 400 ? 3 : 2, c.pool.filter(f=>["protein_fish","protein_poultry_meat","eggs_dairy","lentils_legumes"].includes(f.category)).length) - categoryCount(["protein_fish","protein_poultry_meat","eggs_dairy","lentils_legumes"])) +
+    Math.max(0, Math.min(dailyBudget >= 250 ? 3 : 2, c.pool.filter(f=>f.category==="vegetables").length) - categoryCount(["vegetables"])) +
+    Math.max(0, Math.min(dailyBudget >= 250 ? 2 : 1, c.pool.filter(f=>f.category==="fruits").length) - categoryCount(["fruits"])) : 0;
   return {
+    varietyGap,
+    budgetUseGap: c.useBudgetForVariety && c.budgetLimitBdt ? Math.max(0, c.budgetLimitBdt * .9 - cost) / c.budgetLimitBdt : 0,
     dailyCalories,
     dailyProtein,
     dailyCarbs: carbs / c.days,
@@ -184,7 +197,7 @@ export function evaluateBasket(
 
 /** Lexicographic priority: budget, targets, user picks, variety, practical quantities, then cost. */
 function priorityKey(s: BasketScore): number[] {
-  return [s.budgetOverBdt, s.lockedRemoved, s.missingCoreGroups, s.targetViolation, s.tokenLines, s.preferredRemoved ?? 0, s.costObjective ?? s.totalCostBdt];
+  return [s.budgetOverBdt, s.lockedRemoved, s.missingCoreGroups, s.targetViolation, s.tokenLines, s.varietyGap ?? 0, s.budgetUseGap ?? 0, s.preferredRemoved ?? 0, s.costObjective ?? s.totalCostBdt];
 }
 
 export function isBetter(a: BasketScore, b: BasketScore): boolean {
