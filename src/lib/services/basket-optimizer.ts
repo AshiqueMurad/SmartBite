@@ -16,6 +16,8 @@ export interface OptimizerConstraints {
   days: number;
   targetDailyCalories: number;
   targetDailyProtein: number;
+  targetDailyCarbs?: number;
+  targetDailyFat?: number;
   /** Hard ceiling on total basket cost in BDT. Undefined = no budget constraint. */
   budgetLimitBdt?: number;
   /** Allowed relative deviation from the kcal and protein targets (0.10 = ±10%). */
@@ -31,6 +33,8 @@ export interface OptimizerConstraints {
 export interface BasketScore {
   dailyCalories: number;
   dailyProtein: number;
+  dailyCarbs?: number;
+  dailyFat?: number;
   totalCostBdt: number;
   /** BDT above the budget ceiling (0 when within budget or no ceiling). */
   budgetOverBdt: number;
@@ -64,7 +68,7 @@ const EPS = 1e-9;
 
 export function quantityStep(food: FoodItemDefinition): number {
   if (food.standardUnit === "kg") return 0.1;
-  if (food.standardUnit === "litre") return 0.25;
+  if (food.standardUnit === "litre") return food.id.startsWith("oil_") ? 0.05 : 0.25;
   return 1; // pcs and bunch are whole units
 }
 
@@ -73,8 +77,8 @@ function maxQuantity(food: FoodItemDefinition, days: number): number {
   const step = quantityStep(food);
   let perDay: number;
   if (food.standardUnit === "pcs") perDay = food.id.startsWith("eggs_") ? 3 : 2;
-  else if (food.standardUnit === "kg") perDay = 1;
-  else if (food.standardUnit === "litre") perDay = 0.5;
+  else if (food.standardUnit === "kg") perDay = food.category === "lentils_legumes" ? 0.12 : food.category === "grains" ? 0.45 : food.category === "pantry_essentials" ? 0.1 : 0.4;
+  else if (food.standardUnit === "litre") perDay = food.id.startsWith("oil_") ? 0.04 : 0.5;
   else perDay = 1.5;
   return Math.max(step, Math.floor((perDay * days) / step) * step);
 }
@@ -83,18 +87,19 @@ function maxQuantity(food: FoodItemDefinition, days: number): number {
  * A "token" line is a purchase too small to matter in a meal plan, e.g. 0.1 kg of rice
  * for a week. Weight-based foods need at least about 70 g per person per day.
  */
-export function isTokenQuantity(food: FoodItemDefinition, quantity: number, days: number): boolean {
-  if (food.standardUnit !== "kg") return false;
-  return quantity < Math.max(0.2, 0.07 * days) - EPS;
+export function practicalMinimum(food: FoodItemDefinition, days: number): number {
+  const step = quantityStep(food);
+  const raw = food.standardUnit === "pcs" ? Math.max(1, Math.ceil(days * 0.5))
+    : food.standardUnit === "bunch" ? Math.max(1, Math.ceil(days * 0.25))
+    : food.standardUnit === "litre" ? (food.id.startsWith("oil_") ? days * 0.015 : days * 0.1)
+    : food.category === "pantry_essentials" ? days * 0.02 : Math.max(0.2, days * 0.07);
+  return Math.ceil((raw - EPS) / step) * step;
 }
-
-/** Lower bound for a line. User-chosen weight-based foods keep a practical amount rather than a token. */
+export function isTokenQuantity(food: FoodItemDefinition, quantity: number, days: number): boolean {
+  return quantity < practicalMinimum(food, days) - EPS;
+}
 function minQuantity(line: BasketLine, days: number): number {
-  const step = quantityStep(line.food);
-  if (line.locked && line.food.standardUnit === "kg") {
-    return Math.max(step, Math.ceil((0.07 * days) / step) * step);
-  }
-  return step;
+  return practicalMinimum(line.food, days);
 }
 
 function snap(food: FoodItemDefinition, quantity: number): number {
@@ -105,6 +110,8 @@ function snap(food: FoodItemDefinition, quantity: number): number {
 interface LineContribution {
   calories: number;
   protein: number;
+  carbs: number;
+  fat: number;
   cost: number;
 }
 
@@ -118,6 +125,8 @@ function contributionOf(line: BasketLine, cache: ContributionCache): LineContrib
   const value = {
     calories: line.food.caloriesPer100g * factor,
     protein: line.food.proteinPer100g * factor,
+    carbs: line.food.carbsPer100g * factor,
+    fat: line.food.fatPer100g * factor,
     cost: quoteBestPrice(line.food, line.quantity).itemTotal,
   };
   cache.set(key, value);
@@ -132,6 +141,8 @@ export function evaluateBasket(
 ): BasketScore {
   let calories = 0;
   let protein = 0;
+  let carbs = 0;
+  let fat = 0;
   let cost = 0;
   const presentIds = new Set<string>();
   const practicalIds = new Set<string>();
@@ -140,6 +151,8 @@ export function evaluateBasket(
     const part = contributionOf(line, cache);
     calories += part.calories;
     protein += part.protein;
+    carbs += part.carbs;
+    fat += part.fat;
     cost += part.cost;
     presentIds.add(line.food.id);
     if (!isTokenQuantity(line.food, line.quantity, c.days)) practicalIds.add(line.food.id);
@@ -153,10 +166,14 @@ export function evaluateBasket(
   return {
     dailyCalories,
     dailyProtein,
+    dailyCarbs: carbs / c.days,
+    dailyFat: fat / c.days,
     totalCostBdt: cost,
     budgetOverBdt: c.budgetLimitBdt !== undefined && cost > c.budgetLimitBdt ? cost - c.budgetLimitBdt : 0,
     targetViolation:
-      Math.max(0, kcalDeviation - c.tolerance) + Math.max(0, proteinDeviation - c.tolerance),
+      Math.max(0, kcalDeviation - c.tolerance) + Math.max(0, proteinDeviation - c.tolerance)
+      + (c.targetDailyCarbs ? Math.max(0, Math.abs(carbs / c.days - c.targetDailyCarbs) / c.targetDailyCarbs - c.tolerance) : 0)
+      + (c.targetDailyFat ? Math.max(0, Math.abs(fat / c.days - c.targetDailyFat) / c.targetDailyFat - c.tolerance) : 0),
     lockedRemoved: [...originalLockedIds].filter((id) => !presentIds.has(id)).length,
     missingCoreGroups: c.coreGroups.filter((group) => ![...group].some((id) => practicalIds.has(id))).length,
     preferredRemoved: [...(c.preferredIds ?? [])].filter(id => !presentIds.has(id)).length,
@@ -226,7 +243,7 @@ function neighbours(lines: BasketLine[], c: OptimizerConstraints): Candidate[] {
   for (const food of c.pool) {
     if (inBasket.has(food.id)) continue;
     out.push({
-      lines: [...lines, { food, quantity: quantityStep(food), locked: false }],
+      lines: [...lines, { food, quantity: practicalMinimum(food, c.days), locked: false }],
       move: { kind: "add", foodName: food.genericName },
     });
   }
@@ -259,7 +276,7 @@ function transfers(lines: BasketLine[], c: OptimizerConstraints): Candidate[] {
       if (inBasket.has(food.id)) continue;
       const next = lines.slice();
       next[i] = { ...from, quantity: fromQty };
-      next.push({ food, quantity: quantityStep(food), locked: false });
+      next.push({ food, quantity: practicalMinimum(food, c.days), locked: false });
       out.push({
         lines: next,
         move: { kind: "add", foodName: food.genericName, replacedName: fromName },
@@ -279,7 +296,7 @@ export function optimizeBasket(initial: BasketLine[], c: OptimizerConstraints): 
   const originalLockedIds = new Set(initial.filter((l) => l.locked).map((l) => l.food.id));
 
   const cache: ContributionCache = new Map();
-  let current = initial.map((l) => ({ ...l, quantity: snap(l.food, l.quantity) }));
+  let current = initial.map((l) => ({ ...l, quantity: Math.max(minQuantity(l, c.days), Math.min(maxQuantity(l.food, c.days), snap(l.food, l.quantity))) }));
   let currentScore = evaluateBasket(current, c, originalLockedIds, cache);
   const moves: OptimizerMove[] = [];
   let iterations = 0;
