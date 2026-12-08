@@ -24,3 +24,26 @@ describe("budget modes",()=>{
  expect(result.score.budgetOverBdt).toBe(0);
  });
 });
+
+import { evaluateTargetsUnmet } from "../src/lib/services/ai-grocery";
+
+describe("reported 2200 taka weekly basket",()=>{
+ const find=(id:string)=>BANGLADESH_FOOD_CATALOG.find(f=>f.id===id)!;
+ const basket=[["atta_whole_wheat",3],["eggs_farm_dozen",2],["dal_masoor",1.9],["veg_alu_potato",3],["veg_palong_shak",4],["pantry_onion_peyaj",1],["fruit_banana_shobri",1]].map(([id,q])=>({food:find(String(id)),quantity:Number(q),locked:false}));
+ const pool=BANGLADESH_FOOD_CATALOG.filter(f=>["atta_whole_wheat","rice_miniket","eggs_farm_dozen","dal_masoor","veg_alu_potato","veg_palong_shak","pantry_onion_peyaj","fruit_banana_shobri","chicken_broiler","oil_mustard","nuts_mixed"].includes(f.id));
+ const c:OptimizerConstraints={days:7,targetDailyCalories:3055,targetDailyProtein:135,targetDailyCarbs:438,targetDailyFat:85,budgetLimitBdt:2200,tolerance:.1,pool,coreGroups:[new Set(["atta_whole_wheat","rice_miniket"]),new Set(["eggs_farm_dozen","chicken_broiler"]),new Set(["veg_palong_shak","veg_alu_potato"]),new Set(["fruit_banana_shobri"]),new Set(["oil_mustard","nuts_mixed"])],minimizeCost:false};
+ it("rejects the low-fat screenshot as meeting targets",()=>{
+  expect(evaluateTargetsUnmet({dailyCalories:2788,dailyProtein:136,dailyCarbs:552,dailyFat:13,targetCalories:3055,targetProtein:135,targetCarbs:438,targetFat:85,totalCostBdt:894,budgetLimitBdt:2200})?.reason).toContain("Daily fat");
+ });
+ it("balances the screenshot basket within budget with practical weekly portions",()=>{
+  const result=optimizeBasket(basket,c);
+  console.log("WEEKLY_REGRESSION",JSON.stringify({score:result.score,items:result.lines.map(l=>({id:l.food.id,quantity:l.quantity}))}));
+  expect(result.score.budgetOverBdt).toBe(0);
+  expect(result.score.targetViolation).toBeLessThan(.05);
+  expect(result.score.dailyFat).toBeGreaterThanOrEqual(76.5);
+  expect(result.score.dailyCarbs).toBeLessThanOrEqual(481.8);
+  expect(result.score.tokenLines).toBe(0);
+  expect(result.lines.find(l=>l.food.id==="fruit_banana_shobri")!.quantity).toBeGreaterThanOrEqual(4);
+  expect(result.lines.find(l=>l.food.id==="dal_masoor")?.quantity ?? 0).toBeLessThanOrEqual(.9);
+ });
+});
