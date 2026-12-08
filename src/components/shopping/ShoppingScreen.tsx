@@ -296,6 +296,8 @@ export function ShoppingScreen() {
       targetsUnmet: evaluateTargetsUnmet({
         dailyCalories: planResult.nutrition.dailyCalories,
         dailyProtein: planResult.nutrition.dailyProtein,
+        dailyCarbs: planResult.nutrition.dailyCarbs,
+        dailyFat: planResult.nutrition.dailyFat,
         totalCostBdt: newTotalCost,
         targetCalories: planResult.targetComparison.targetDailyCalories,
         targetProtein: planResult.targetComparison.targetDailyProtein,
