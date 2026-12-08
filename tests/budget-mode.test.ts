@@ -47,3 +47,16 @@ describe("reported 2200 taka weekly basket",()=>{
   expect(result.lines.find(l=>l.food.id==="dal_masoor")?.quantity ?? 0).toBeLessThanOrEqual(.9);
  });
 });
+
+describe("budget-responsive variety",()=>{
+ const seed=()=>[["rice_miniket",2.5],["chicken_broiler",1.4],["dal_masoor",.5],["veg_palong_shak",3],["fruit_banana_shobri",7],["oil_mustard",.2]].map(([id,q])=>({food:BANGLADESH_FOOD_CATALOG.find(f=>f.id===id)!,quantity:Number(q),locked:false}));
+ const pool=BANGLADESH_FOOD_CATALOG;
+ it.each([800,2200,4000])("respects a %i BDT weekly ceiling and produces clean quantities",budget=>{
+ const c:OptimizerConstraints={days:7,targetDailyCalories:3055,targetDailyProtein:135,targetDailyCarbs:438,targetDailyFat:85,budgetLimitBdt:budget,tolerance:.1,pool,coreGroups:[],minimizeCost:false,useBudgetForVariety:true};
+ const r=optimizeBasket(seed(),c);
+ console.log("BUDGET_MATRIX",JSON.stringify({budget,cost:r.score.totalCostBdt,violation:r.score.targetViolation,variety:r.score.varietyGap,items:r.lines.length}));
+ expect(r.score.budgetOverBdt).toBe(0);
+ for(const line of r.lines)expect(line.quantity).toBe(Number(line.quantity.toFixed(3)));
+ if(budget>=2200){expect(r.score.targetViolation).toBeLessThan(.05);expect(r.score.totalCostBdt).toBeGreaterThanOrEqual(budget*.8);}
+ },30000);
+});
