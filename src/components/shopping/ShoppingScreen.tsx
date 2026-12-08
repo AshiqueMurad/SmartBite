@@ -256,9 +256,13 @@ export function ShoppingScreen() {
       targetsUnmet: evaluateTargetsUnmet({
         dailyCalories: newNutrition.dailyCalories,
         dailyProtein: newNutrition.dailyProtein,
+        dailyCarbs: newNutrition.dailyCarbs,
+        dailyFat: newNutrition.dailyFat,
         totalCostBdt: newTotalCost,
         targetCalories: planResult.targetComparison.targetDailyCalories,
         targetProtein: planResult.targetComparison.targetDailyProtein,
+        targetCarbs: planResult.targetComparison.targetDailyCarbs,
+        targetFat: planResult.targetComparison.targetDailyFat,
         budgetLimitBdt:
           planResult.budgetAnalysis.budgetMode === "max" ? planResult.budgetAnalysis.budgetLimitBdt : undefined,
       }),
@@ -295,6 +299,8 @@ export function ShoppingScreen() {
         totalCostBdt: newTotalCost,
         targetCalories: planResult.targetComparison.targetDailyCalories,
         targetProtein: planResult.targetComparison.targetDailyProtein,
+        targetCarbs: planResult.targetComparison.targetDailyCarbs,
+        targetFat: planResult.targetComparison.targetDailyFat,
         budgetLimitBdt:
           planResult.budgetAnalysis.budgetMode === "max" ? planResult.budgetAnalysis.budgetLimitBdt : undefined,
       }),
