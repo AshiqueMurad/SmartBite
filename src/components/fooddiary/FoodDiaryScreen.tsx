@@ -23,7 +23,7 @@ import { useAppStore } from "@/store/useAppStore";
 import { useI18n } from "@/components/providers/AppProvider";
 import { useToast } from "@/hooks/use-toast";
 import { formatNumber } from "@/lib/nutrition";
-import { SAMPLE_FOOD_DIARY, type MealType } from "@/lib/sample-data";
+import type { MealType } from "@/lib/sample-data";
 import { foodPhoto } from "@/lib/food-photos";
 import { cn } from "@/lib/utils";
 import { addDaysLocal, daysSince, serviceStartDate } from "@/lib/dates";
