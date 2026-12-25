@@ -18,10 +18,6 @@ import type {
   Reminder,
 } from "@/lib/sample-data";
 import {
-  SAMPLE_FOOD_DIARY,
-  SAMPLE_TASKS,
-  SAMPLE_REMINDERS,
-  DEMO_PROFILE,
   uid,
 } from "@/lib/sample-data";
 
@@ -69,7 +65,6 @@ export interface AppState {
   isAuthed: boolean;
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (name: string, email: string, password: string) => Promise<void>;
-  signInDemo: () => Promise<void>;
   signOut: () => Promise<void>;
   profilePicture: string | null;
   setProfilePicture: (picture: string | null) => void;
@@ -152,16 +147,6 @@ function applyUser(set: StoreSet, get: StoreGet, u: User) {
   });
 }
 
-const initialTargets = calculateTargets({
-  gender: DEMO_PROFILE.gender,
-  age: DEMO_PROFILE.age,
-  height: DEMO_PROFILE.height,
-  currentWeight: DEMO_PROFILE.currentWeight,
-  goalWeight: DEMO_PROFILE.goalWeight,
-  activityLevel: DEMO_PROFILE.activityLevel,
-  goal: DEMO_PROFILE.goal,
-});
-
 export const useAppStore = create<AppState>()(
   persist(
     (set, get) => ({
@@ -184,47 +169,13 @@ export const useAppStore = create<AppState>()(
         if (get().isAuthed) { if (!get().syncReady) await loadAccountData(); await syncAccountData(); }
         const data = await postAuth("/api/auth/login", { email, password });
         applyUser(set, get, data.user);
-        if (!data.user.isDemo) await loadAccountData();
+        await loadAccountData();
       },
       signUp: async (name, email, password) => {
         if (get().isAuthed) { if (!get().syncReady) await loadAccountData(); await syncAccountData(); }
         const data = await postAuth("/api/auth/signup", { name, email, password });
         applyUser(set, get, data.user);
         if (!data.user.isDemo) await loadAccountData();
-      },
-      signInDemo: async () => {
-        // Starts a real server session for the isolated demo account.
-        if (get().isAuthed) { if (!get().syncReady) await loadAccountData(); await syncAccountData(); }
-        const data = await postAuth("/api/auth/demo", {});
-        const sameAccount = get().lastUserId === data.user.id && get().onboardingProfile !== null;
-        applyUser(set, get, data.user);
-        if (!data.user.isDemo) await loadAccountData();
-        if (sameAccount) {
-          // Returning to the demo on this device: keep whatever the user changed.
-          set({ view: "dashboard" });
-          return;
-        }
-        const demoProfile: OnboardingProfile = {
-          gender: DEMO_PROFILE.gender,
-          age: DEMO_PROFILE.age,
-          height: DEMO_PROFILE.height,
-          currentWeight: DEMO_PROFILE.currentWeight,
-          goalWeight: DEMO_PROFILE.goalWeight,
-          activityLevel: DEMO_PROFILE.activityLevel,
-          goal: DEMO_PROFILE.goal,
-        };
-        const demoTargets = { ...calculateTargets(demoProfile), protein: 254 };
-        set({
-          onboardingProfile: demoProfile,
-          targets: demoTargets,
-          foodDiary: SAMPLE_FOOD_DIARY.map(f=>({...f,loggedOn:dayKey()})),
-          weightLog: [],
-          tasks: SAMPLE_TASKS,
-          reminders: SAMPLE_REMINDERS,
-          streak: 7,
-          view: "dashboard",
-        });
-        await loadAccountData();
       },
       signOut: async () => {
         if (!get().syncReady) await loadAccountData();
@@ -251,7 +202,7 @@ export const useAppStore = create<AppState>()(
       // Onboarding
       onboardingStep: 0,
       onboardingProfile: null,
-      targets: initialTargets,
+      targets: null,
       weightLog: [],
       setOnboardingStep: (n) => set({ onboardingStep: n }),
       nextStep: () => set((s) => ({ onboardingStep: s.onboardingStep + 1 })),
@@ -346,11 +297,11 @@ export const useAppStore = create<AppState>()(
     }),
     {
       name: "smartbite-store",
-      version: 2,
+      version: 3,
       // Remove the demo meals that older builds injected into every account.
       migrate: (persisted: unknown) => {
         const p = (persisted ?? {}) as any;
-        const sampleIds = new Set(SAMPLE_FOOD_DIARY.map((f) => f.id));
+        const sampleIds = new Set(["f1", "f2", "f3", "f4", "f5"]);
         return {
           ...p,
           foodDiary: (p.foodDiary ?? []).filter((f: { id: string }) => !sampleIds.has(f.id)),
