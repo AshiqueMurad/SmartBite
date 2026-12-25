@@ -3,19 +3,17 @@ export interface PublicUser {
   fullName: string;
   email: string;
   createdAt: string;
-  isDemo: boolean;
 }
 
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
-export function publicUser(u: { id: string; name: string | null; email: string; createdAt: Date; isDemo?: boolean }): PublicUser {
+export function publicUser(u: { id: string; name: string | null; email: string; createdAt: Date }): PublicUser {
   return {
     id: u.id,
-    isDemo: u.isDemo ?? false,
     fullName: u.name ?? "",
-    email: u.isDemo ? "demo@smartbite.ai" : u.email,
+    email: u.email,
     createdAt: u.createdAt.toISOString(),
   };
 }
