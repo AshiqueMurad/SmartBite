@@ -29,7 +29,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const user = await db.user.findUnique({ where: { email } });
-    if (!user || user.email === "demo@smartbite.ai" || !user.passwordHash) {
+    if (!user || user.isDemo || !user.passwordHash) {
       // Spend the same time as a real check so response timing does not reveal which emails exist.
       await hashPassword(password);
       return NextResponse.json({ error: INVALID }, { status: 401 });
