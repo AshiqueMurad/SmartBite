@@ -100,12 +100,12 @@ export function DashboardPreview() {
                   <div className="w-16 h-16 rounded-full ring-4 ring-white/80 overflow-hidden bg-[#162623]">
                     <img
                       src="https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=120&h=120&fit=crop"
-                      alt="Arif Rahman"
+                      alt="SmartBite account profile"
                       className="w-full h-full object-cover"
                     />
                   </div>
-                  <div className="text-[11px] font-bold text-[#162623] tracking-wide mt-2">ARIF RAHMAN</div>
-                  <div className="text-[9px] text-[#162623]/60">arif@smartbite.ai</div>
+                  <div className="text-[11px] font-bold text-[#162623] tracking-wide mt-2">YOUR PROFILE</div>
+                  <div className="text-[9px] text-[#162623]/60">Your nutrition space</div>
                 </div>
               </div>
 
@@ -157,7 +157,7 @@ export function DashboardPreview() {
                     <Flame className="h-3.5 w-3.5 text-white" strokeWidth={2} />
                     <span className="text-[10px] font-semibold text-white/80 uppercase tracking-wide">Daily Calories</span>
                   </div>
-                  <div className="text-2xl font-extrabold text-white leading-tight">1,370</div>
+                  <div className="text-2xl font-extrabold text-white leading-tight">—</div>
                   <div className="text-[10px] text-white/60">kcal · 63% of goal</div>
                   {/* Overlapping grain bowl photo */}
                   <div className="absolute -bottom-1 -right-2 w-14 h-14 rounded-full overflow-hidden border-2 border-white shadow-md">
@@ -336,7 +336,7 @@ export function DashboardPreview() {
                     {/* Tooltip callout */}
                     <div className="absolute" style={{ left: "60%", top: "-4px", transform: "translateX(-50%)" }}>
                       <div className="bg-[#162623] text-white text-[9px] font-bold px-2.5 py-1 rounded-lg whitespace-nowrap shadow-lg">
-                        1,370 kcal
+                        Your daily nutrition
                       </div>
                       <div className="w-px h-2 bg-[#162623] mx-auto" />
                     </div>
