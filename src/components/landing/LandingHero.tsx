@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React from "react";
 import { Sparkles, Flame, Camera, TrendingUp } from "lucide-react";
 import { useAppStore } from "@/store/useAppStore";
 import { useI18n } from "@/components/providers/AppProvider";
@@ -8,21 +8,6 @@ import { useI18n } from "@/components/providers/AppProvider";
 export function LandingHero() {
   const { t } = useI18n();
   const setView = useAppStore((s) => s.setView);
-  const signInDemo = useAppStore((s) => s.signInDemo);
-  const [demoBusy, setDemoBusy] = useState(false);
-  const [demoError, setDemoError] = useState<string | null>(null);
-  const tryDemo = async () => {
-    setDemoBusy(true);
-    setDemoError(null);
-    try {
-      await signInDemo();
-    } catch (err) {
-      setDemoError(err instanceof Error ? err.message : "Could not open the demo.");
-    } finally {
-      setDemoBusy(false);
-    }
-  };
-
   const scrollToFeatures = () => {
     document.querySelector("#features")?.scrollIntoView({ behavior: "smooth" });
   };
@@ -75,15 +60,7 @@ export function LandingHero() {
                 >
                   {t("hero.cta.secondary")}
                 </button>
-                <button
-                  onClick={tryDemo}
-                  disabled={demoBusy}
-                  className="text-[#2C5E53] font-semibold rounded-full px-6 py-3 text-sm underline underline-offset-4 hover:text-[#1E4D3B] disabled:opacity-60 flex items-center justify-center"
-                >
-                  {demoBusy ? "Opening demo…" : "Try the demo, no sign-up"}
-                </button>
               </div>
-              {demoError && <p className="mt-2 text-sm text-red-600">{demoError}</p>}
 
               {/* Social proof */}
               <div className="mt-8 flex items-center gap-3">
